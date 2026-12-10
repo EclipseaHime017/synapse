@@ -1,0 +1,24 @@
+# Environments, runtimes and caches (machine-local, large)
+/envs/
+/runtime/
+/cache/
+/private-home/
+/tmp/
+
+# Stray partial site-packages copy left from the migration (unreferenced)
+/Supermimic/
+
+# Large artifacts: weights, training runs, logs, media, generated motions
+/models/
+/runs/
+/logs/
+/data/checkpoint-*/
+*.pt
+*.onnx
+*.npz
+*.mp4
+wandb/
+
+# Python
+__pycache__/
+*.pyc

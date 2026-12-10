@@ -1,0 +1,1119 @@
+{
+  "schema": "amanda-qwen-pause-layout-v1",
+  "sample_rate": 24000,
+  "seed": 20261121,
+  "transcript_sha256": "8001e6ef7ef85022c47a979288922a981e7570efb668b5d086aa444278c22696",
+  "lines": [
+    {
+      "id": "s01",
+      "text": "I was.",
+      "seed": 20261121,
+      "words": [
+        {
+          "word": "I",
+          "start_sample": 52080,
+          "end_sample": 54048
+        },
+        {
+          "word": "was.",
+          "start_sample": 55512,
+          "end_sample": 62856
+        }
+      ],
+      "native_wav_sha256": "6dae3bd302dda0dbeff3932fd1dba2afdb9d2a39818c658401fee9aef9c44f27",
+      "alignment_sha256": "14081dbc8e5ca6ee3b1dc8f2e97199506e9db97c5549e241daf4107384597659"
+    },
+    {
+      "id": "s02",
+      "text": "And age was just a number.",
+      "seed": 20261121,
+      "words": [
+        {
+          "word": "And",
+          "start_sample": 69096,
+          "end_sample": 72000
+        },
+        {
+          "word": "age",
+          "start_sample": 78792,
+          "end_sample": 84600
+        },
+        {
+          "word": "was",
+          "start_sample": 87504,
+          "end_sample": 91368
+        },
+        {
+          "word": "just",
+          "start_sample": 92832,
+          "end_sample": 99120
+        },
+        {
+          "word": "a",
+          "start_sample": 100080,
+          "end_sample": 101064
+        },
+        {
+          "word": "number.",
+          "start_sample": 102984,
+          "end_sample": 114120
+        }
+      ],
+      "native_wav_sha256": "4a86d5ee8c9a75aa99ccc32d6005fcfeb381270cfcc6be73975fe4e1c216dd1a",
+      "alignment_sha256": "13834d2cd9ff5ca4ccfaaf4665699669dbf5eb5dc360fd9711c64a529dcae426"
+    },
+    {
+      "id": "s03",
+      "text": "And then I got into my 40s and 50s and I was so focused on my goals.",
+      "seed": 20261121,
+      "words": [
+        {
+          "word": "And",
+          "start_sample": 135264,
+          "end_sample": 137688
+        },
+        {
+          "word": "then",
+          "start_sample": 139128,
+          "end_sample": 143472
+        },
+        {
+          "word": "I",
+          "start_sample": 145392,
+          "end_sample": 146832
+        },
+        {
+          "word": "got",
+          "start_sample": 147792,
+          "end_sample": 152616
+        },
+        {
+          "word": "into",
+          "start_sample": 154056,
+          "end_sample": 159360
+        },
+        {
+          "word": "my",
+          "start_sample": 160320,
+          "end_sample": 163224
+        },
+        {
+          "word": "40s",
+          "start_sample": 164664,
+          "end_sample": 175752
+        },
+        {
+          "word": "and",
+          "start_sample": 177672,
+          "end_sample": 179616
+        },
+        {
+          "word": "50s",
+          "start_sample": 181056,
+          "end_sample": 191640
+        },
+        {
+          "word": "and",
+          "start_sample": 205560,
+          "end_sample": 207960
+        },
+        {
+          "word": "I",
+          "start_sample": 209400,
+          "end_sample": 210384
+        },
+        {
+          "word": "was",
+          "start_sample": 211824,
+          "end_sample": 215664
+        },
+        {
+          "word": "so",
+          "start_sample": 218568,
+          "end_sample": 224832
+        },
+        {
+          "word": "focused",
+          "start_sample": 227712,
+          "end_sample": 239760
+        },
+        {
+          "word": "on",
+          "start_sample": 242664,
+          "end_sample": 244584
+        },
+        {
+          "word": "my",
+          "start_sample": 246024,
+          "end_sample": 249408
+        },
+        {
+          "word": "goals.",
+          "start_sample": 250368,
+          "end_sample": 259536
+        }
+      ],
+      "native_wav_sha256": "cdeabb4fca125c3bd30cbc90c35eba8801d695697408807d354b703aa190437e",
+      "alignment_sha256": "d0fba2251b17adf2597cec52ed57c5cbd9021e9ddb732e25b91665c4c653f06c"
+    },
+    {
+      "id": "s04",
+      "text": "And I took a giant leap of faith and jumped from America all the way to Korea to start a new life.",
+      "seed": 20261121,
+      "words": [
+        {
+          "word": "And",
+          "start_sample": 273456,
+          "end_sample": 275880
+        },
+        {
+          "word": "I",
+          "start_sample": 276840,
+          "end_sample": 278280
+        },
+        {
+          "word": "took",
+          "start_sample": 279720,
+          "end_sample": 284064
+        },
+        {
+          "word": "a",
+          "start_sample": 285024,
+          "end_sample": 285984
+        },
+        {
+          "word": "giant",
+          "start_sample": 287424,
+          "end_sample": 295128
+        },
+        {
+          "word": "leap",
+          "start_sample": 296088,
+          "end_sample": 300432
+        },
+        {
+          "word": "of",
+          "start_sample": 301872,
+          "end_sample": 303312
+        },
+        {
+          "word": "faith",
+          "start_sample": 304776,
+          "end_sample": 312000
+        },
+        {
+          "word": "and",
+          "start_sample": 323064,
+          "end_sample": 325464
+        },
+        {
+          "word": "jumped",
+          "start_sample": 327408,
+          "end_sample": 334152
+        },
+        {
+          "word": "from",
+          "start_sample": 335112,
+          "end_sample": 338952
+        },
+        {
+          "word": "America",
+          "start_sample": 340872,
+          "end_sample": 351480
+        },
+        {
+          "word": "all",
+          "start_sample": 353400,
+          "end_sample": 356784
+        },
+        {
+          "word": "the",
+          "start_sample": 357744,
+          "end_sample": 359664
+        },
+        {
+          "word": "way",
+          "start_sample": 360144,
+          "end_sample": 362544
+        },
+        {
+          "word": "to",
+          "start_sample": 363528,
+          "end_sample": 365928
+        },
+        {
+          "word": "Korea",
+          "start_sample": 367368,
+          "end_sample": 377976
+        },
+        {
+          "word": "to",
+          "start_sample": 385656,
+          "end_sample": 388080
+        },
+        {
+          "word": "start",
+          "start_sample": 389520,
+          "end_sample": 394824
+        },
+        {
+          "word": "a",
+          "start_sample": 396264,
+          "end_sample": 397224
+        },
+        {
+          "word": "new",
+          "start_sample": 398184,
+          "end_sample": 401568
+        },
+        {
+          "word": "life.",
+          "start_sample": 402528,
+          "end_sample": 409272
+        }
+      ],
+      "native_wav_sha256": "fc01ae5c20a75329f74899d68a12f2e4a4caa4406113e86f0f5b31cb3d7cf0d0",
+      "alignment_sha256": "8fa0878882983c43024109aa73b3f33d0005d3157ff692e91a092d4d093fcc95"
+    },
+    {
+      "id": "s05",
+      "text": "And age was still just a number.",
+      "seed": 20261121,
+      "words": [
+        {
+          "word": "And",
+          "start_sample": 438072,
+          "end_sample": 440976
+        },
+        {
+          "word": "age",
+          "start_sample": 447264,
+          "end_sample": 452088
+        },
+        {
+          "word": "was",
+          "start_sample": 454032,
+          "end_sample": 457416
+        },
+        {
+          "word": "still",
+          "start_sample": 459360,
+          "end_sample": 468528
+        },
+        {
+          "word": "just",
+          "start_sample": 470472,
+          "end_sample": 476760
+        },
+        {
+          "word": "a",
+          "start_sample": 478224,
+          "end_sample": 479184
+        },
+        {
+          "word": "number.",
+          "start_sample": 481104,
+          "end_sample": 490296
+        }
+      ],
+      "native_wav_sha256": "e6a17e446e660c6dbb6e13c8b3a0539c90f75955c100e7b9e1391ef754fc41f9",
+      "alignment_sha256": "4d857acd4a8532aef5e728ff632b7437a92362d7be851abb9117af44d1291c41"
+    },
+    {
+      "id": "s06",
+      "text": "But then, I hit 60, and bam!",
+      "seed": 20261121,
+      "words": [
+        {
+          "word": "But",
+          "start_sample": 517272,
+          "end_sample": 520152
+        },
+        {
+          "word": "then,",
+          "start_sample": 521136,
+          "end_sample": 528864
+        },
+        {
+          "word": "I",
+          "start_sample": 551448,
+          "end_sample": 552912
+        },
+        {
+          "word": "hit",
+          "start_sample": 553872,
+          "end_sample": 557736
+        },
+        {
+          "word": "60,",
+          "start_sample": 567840,
+          "end_sample": 578928
+        },
+        {
+          "word": "and",
+          "start_sample": 610632,
+          "end_sample": 613536
+        },
+        {
+          "word": "bam!",
+          "start_sample": 615960,
+          "end_sample": 627072
+        }
+      ],
+      "native_wav_sha256": "845f205a1a1f63cdd29f7ad9121e7b0eb0daa6b27cf09182571417ff31888aa3",
+      "alignment_sha256": "7b057d88d9fdab25d4e858eb6e6946c8f009d07280fcc74c7c43e7a1591ad779"
+    },
+    {
+      "id": "s07",
+      "text": "A giant wall came up in front of me, and I didn't know what this was.",
+      "seed": 20261121,
+      "words": [
+        {
+          "word": "A",
+          "start_sample": 644856,
+          "end_sample": 645816
+        },
+        {
+          "word": "giant",
+          "start_sample": 647736,
+          "end_sample": 656904
+        },
+        {
+          "word": "wall",
+          "start_sample": 659304,
+          "end_sample": 666552
+        },
+        {
+          "word": "came",
+          "start_sample": 667992,
+          "end_sample": 672816
+        },
+        {
+          "word": "up",
+          "start_sample": 674736,
+          "end_sample": 677136
+        },
+        {
+          "word": "in",
+          "start_sample": 678600,
+          "end_sample": 680520
+        },
+        {
+          "word": "front",
+          "start_sample": 681480,
+          "end_sample": 685824
+        },
+        {
+          "word": "of",
+          "start_sample": 686784,
+          "end_sample": 688224
+        },
+        {
+          "word": "me,",
+          "start_sample": 690168,
+          "end_sample": 693528
+        },
+        {
+          "word": "and",
+          "start_sample": 705096,
+          "end_sample": 707040
+        },
+        {
+          "word": "I",
+          "start_sample": 708480,
+          "end_sample": 709440
+        },
+        {
+          "word": "didn't",
+          "start_sample": 710904,
+          "end_sample": 717168
+        },
+        {
+          "word": "know",
+          "start_sample": 718128,
+          "end_sample": 721488
+        },
+        {
+          "word": "what",
+          "start_sample": 722952,
+          "end_sample": 726792
+        },
+        {
+          "word": "this",
+          "start_sample": 727776,
+          "end_sample": 731616
+        },
+        {
+          "word": "was.",
+          "start_sample": 734040,
+          "end_sample": 741264
+        }
+      ],
+      "native_wav_sha256": "0d1fe8fde3bfeec56d531657afbe2f887ed2f007eeeac5484cdf9138f9df0c8c",
+      "alignment_sha256": "a377ec8296b4fe57d09df89e73a0d1fe1feba4b32ae79ab6cdbbfabe790c1e3c"
+    },
+    {
+      "id": "s08",
+      "text": "I stepped back, I found a door, so I opened it.",
+      "seed": 20261121,
+      "words": [
+        {
+          "word": "I",
+          "start_sample": 764808,
+          "end_sample": 766248
+        },
+        {
+          "word": "stepped",
+          "start_sample": 768168,
+          "end_sample": 776376
+        },
+        {
+          "word": "back,",
+          "start_sample": 778296,
+          "end_sample": 785544
+        },
+        {
+          "word": "I",
+          "start_sample": 805728,
+          "end_sample": 807168
+        },
+        {
+          "word": "found",
+          "start_sample": 809112,
+          "end_sample": 815856
+        },
+        {
+          "word": "a",
+          "start_sample": 817296,
+          "end_sample": 818256
+        },
+        {
+          "word": "door,",
+          "start_sample": 819240,
+          "end_sample": 827424
+        },
+        {
+          "word": "so",
+          "start_sample": 840408,
+          "end_sample": 844272
+        },
+        {
+          "word": "I",
+          "start_sample": 846192,
+          "end_sample": 847632
+        },
+        {
+          "word": "opened",
+          "start_sample": 851976,
+          "end_sample": 859200
+        },
+        {
+          "word": "it.",
+          "start_sample": 860664,
+          "end_sample": 862104
+        }
+      ],
+      "native_wav_sha256": "50b58bf074bfa65d75ed4e76a4caf76128cf1799595b1f494aefa4248ff7a8f7",
+      "alignment_sha256": "1b5f536bb07d9173e74eebd490b07e68eb6d163f240d777215dab47a220388a0"
+    },
+    {
+      "id": "s09",
+      "text": "I looked inside.",
+      "seed": 20261121,
+      "words": [
+        {
+          "word": "I",
+          "start_sample": 907272,
+          "end_sample": 908736
+        },
+        {
+          "word": "looked",
+          "start_sample": 909696,
+          "end_sample": 915552
+        },
+        {
+          "word": "inside.",
+          "start_sample": 916512,
+          "end_sample": 929184
+        }
+      ],
+      "native_wav_sha256": "90e10dee3b2b6c29c8abec60a92bb1aa7562e0b170a3b11f653535d42788a605",
+      "alignment_sha256": "da7f9f5fdee693a09b3f2a13ef34087b687032e4b593c10c5b36c98cdd6f0bb7"
+    },
+    {
+      "id": "s10",
+      "text": "Close the door quickly.",
+      "seed": 20261121,
+      "words": [
+        {
+          "word": "Close",
+          "start_sample": 995616,
+          "end_sample": 1003392
+        },
+        {
+          "word": "the",
+          "start_sample": 1004352,
+          "end_sample": 1006296
+        },
+        {
+          "word": "door",
+          "start_sample": 1007280,
+          "end_sample": 1012608
+        },
+        {
+          "word": "quickly.",
+          "start_sample": 1014552,
+          "end_sample": 1024272
+        }
+      ],
+      "native_wav_sha256": "c17e8afc34e5cc330edf81745c169ce05c2522232f9ef56f5222e501982078bf",
+      "alignment_sha256": "2f5afa418725d7f2896f65b6ecff0594502aaee768a6ea992336453a94c6e219"
+    },
+    {
+      "id": "s11",
+      "text": "I felt the same, but in there, it felt really heavy.",
+      "seed": 20261121,
+      "words": [
+        {
+          "word": "I",
+          "start_sample": 1042536,
+          "end_sample": 1043976
+        },
+        {
+          "word": "felt",
+          "start_sample": 1046400,
+          "end_sample": 1052664
+        },
+        {
+          "word": "the",
+          "start_sample": 1054608,
+          "end_sample": 1057488
+        },
+        {
+          "word": "same,",
+          "start_sample": 1058952,
+          "end_sample": 1066656
+        },
+        {
+          "word": "but",
+          "start_sample": 1080168,
+          "end_sample": 1083552
+        },
+        {
+          "word": "in",
+          "start_sample": 1084992,
+          "end_sample": 1086936
+        },
+        {
+          "word": "there,",
+          "start_sample": 1087896,
+          "end_sample": 1094664
+        },
+        {
+          "word": "it",
+          "start_sample": 1097064,
+          "end_sample": 1098528
+        },
+        {
+          "word": "felt",
+          "start_sample": 1110528,
+          "end_sample": 1115832
+        },
+        {
+          "word": "really",
+          "start_sample": 1116792,
+          "end_sample": 1122600
+        },
+        {
+          "word": "heavy.",
+          "start_sample": 1124040,
+          "end_sample": 1130784
+        }
+      ],
+      "native_wav_sha256": "f1d328ad2cda6e5e1198eea2793caafa090a1b5ef0b5d6fe07c63363e7075b36",
+      "alignment_sha256": "c8f9c1ff015a84c44202a063b852597768452548889b84b8f199c8f1c096d359"
+    },
+    {
+      "id": "s12",
+      "text": "So I'm wondering, what is this thing?",
+      "seed": 20261121,
+      "words": [
+        {
+          "word": "So",
+          "start_sample": 1166784,
+          "end_sample": 1173528
+        },
+        {
+          "word": "I'm",
+          "start_sample": 1182216,
+          "end_sample": 1186080
+        },
+        {
+          "word": "wondering,",
+          "start_sample": 1189440,
+          "end_sample": 1205352
+        },
+        {
+          "word": "what",
+          "start_sample": 1218792,
+          "end_sample": 1225056
+        },
+        {
+          "word": "is",
+          "start_sample": 1228920,
+          "end_sample": 1231320
+        },
+        {
+          "word": "this",
+          "start_sample": 1234224,
+          "end_sample": 1240008
+        },
+        {
+          "word": "thing?",
+          "start_sample": 1244352,
+          "end_sample": 1252056
+        }
+      ],
+      "native_wav_sha256": "f6b71ed3c659bc92d23a0ff865402a770dbe380e95f094db5f1e53e2bdfce3f9",
+      "alignment_sha256": "7c8a8b8054b33004538d5c6117167b335c81cfe245f6ad7672adbe9a5ce8f914"
+    },
+    {
+      "id": "s13",
+      "text": "And then it came to me, because it's my birthday.",
+      "seed": 20261121,
+      "words": [
+        {
+          "word": "And",
+          "start_sample": 1265976,
+          "end_sample": 1268376
+        },
+        {
+          "word": "then",
+          "start_sample": 1269360,
+          "end_sample": 1272720
+        },
+        {
+          "word": "it",
+          "start_sample": 1274184,
+          "end_sample": 1275624
+        },
+        {
+          "word": "came",
+          "start_sample": 1277064,
+          "end_sample": 1282392
+        },
+        {
+          "word": "to",
+          "start_sample": 1284312,
+          "end_sample": 1286256
+        },
+        {
+          "word": "me,",
+          "start_sample": 1287696,
+          "end_sample": 1291560
+        },
+        {
+          "word": "because",
+          "start_sample": 1304112,
+          "end_sample": 1310880
+        },
+        {
+          "word": "it's",
+          "start_sample": 1312320,
+          "end_sample": 1315704
+        },
+        {
+          "word": "my",
+          "start_sample": 1317144,
+          "end_sample": 1321008
+        },
+        {
+          "word": "birthday.",
+          "start_sample": 1322472,
+          "end_sample": 1336944
+        }
+      ],
+      "native_wav_sha256": "59763f3fa18871106ba6ce309292325610fdc7fd02d40b3cfdb1f72023d118ef",
+      "alignment_sha256": "43fc28089e88c31a27c3a26607a1d150398d2d3d7b716d2ac0f62f120b82d856"
+    },
+    {
+      "id": "s14",
+      "text": "My older brother called me.",
+      "seed": 20261121,
+      "words": [
+        {
+          "word": "My",
+          "start_sample": 1343184,
+          "end_sample": 1346112
+        },
+        {
+          "word": "older",
+          "start_sample": 1349976,
+          "end_sample": 1356288
+        },
+        {
+          "word": "brother",
+          "start_sample": 1357248,
+          "end_sample": 1364520
+        },
+        {
+          "word": "called",
+          "start_sample": 1366944,
+          "end_sample": 1375176
+        },
+        {
+          "word": "me.",
+          "start_sample": 1377120,
+          "end_sample": 1381488
+        }
+      ],
+      "native_wav_sha256": "efc37f0859808ab7d4b903744d932d7e2abc56b036dd62aff517347a7dbb27d0",
+      "alignment_sha256": "e11ef84f45032cd02b334afa8112eca7c515cf9a81f9a857299a98ba79f5bb3a"
+    },
+    {
+      "id": "s15",
+      "text": "And he says, happy birthday.",
+      "seed": 20261121,
+      "words": [
+        {
+          "word": "And",
+          "start_sample": 1418928,
+          "end_sample": 1421352
+        },
+        {
+          "word": "he",
+          "start_sample": 1422312,
+          "end_sample": 1425216
+        },
+        {
+          "word": "says,",
+          "start_sample": 1426680,
+          "end_sample": 1434432
+        },
+        {
+          "word": "happy",
+          "start_sample": 1458936,
+          "end_sample": 1466184
+        },
+        {
+          "word": "birthday.",
+          "start_sample": 1467648,
+          "end_sample": 1482168
+        }
+      ],
+      "native_wav_sha256": "dadc40cb085b991de894ef7dd74c26c9d9099d02fcb63bbdd3c1ac42af549cc3",
+      "alignment_sha256": "08d0e8c059062456403d27597c8a3e8c5b69323517a37538ed9d6076e3f4c73d"
+    }
+  ],
+  "pieces": [
+    {
+      "line": 1,
+      "native_start_sample": 4392,
+      "native_end_sample": 15168,
+      "start_sample": 52080,
+      "end_sample": 62856
+    },
+    {
+      "line": 2,
+      "native_start_sample": 2904,
+      "native_end_sample": 47928,
+      "start_sample": 69096,
+      "end_sample": 114120
+    },
+    {
+      "line": 3,
+      "native_start_sample": 2400,
+      "native_end_sample": 58776,
+      "start_sample": 135264,
+      "end_sample": 191640
+    },
+    {
+      "line": 3,
+      "native_start_sample": 61200,
+      "native_end_sample": 115176,
+      "start_sample": 205560,
+      "end_sample": 259536
+    },
+    {
+      "line": 4,
+      "native_start_sample": 2400,
+      "native_end_sample": 106920,
+      "start_sample": 273456,
+      "end_sample": 377976
+    },
+    {
+      "line": 4,
+      "native_start_sample": 113640,
+      "native_end_sample": 137256,
+      "start_sample": 385656,
+      "end_sample": 409272
+    },
+    {
+      "line": 5,
+      "native_start_sample": 2424,
+      "native_end_sample": 54648,
+      "start_sample": 438072,
+      "end_sample": 490296
+    },
+    {
+      "line": 6,
+      "native_start_sample": 2424,
+      "native_end_sample": 14016,
+      "start_sample": 517272,
+      "end_sample": 528864
+    },
+    {
+      "line": 6,
+      "native_start_sample": 28488,
+      "native_end_sample": 34776,
+      "start_sample": 551448,
+      "end_sample": 557736
+    },
+    {
+      "line": 6,
+      "native_start_sample": 37200,
+      "native_end_sample": 48288,
+      "start_sample": 567840,
+      "end_sample": 578928
+    },
+    {
+      "line": 6,
+      "native_start_sample": 56016,
+      "native_end_sample": 72456,
+      "start_sample": 610632,
+      "end_sample": 627072
+    },
+    {
+      "line": 7,
+      "native_start_sample": 3864,
+      "native_end_sample": 100272,
+      "start_sample": 644856,
+      "end_sample": 741264
+    },
+    {
+      "line": 8,
+      "native_start_sample": 3384,
+      "native_end_sample": 24120,
+      "start_sample": 764808,
+      "end_sample": 785544
+    },
+    {
+      "line": 8,
+      "native_start_sample": 42432,
+      "native_end_sample": 64128,
+      "start_sample": 805728,
+      "end_sample": 827424
+    },
+    {
+      "line": 8,
+      "native_start_sample": 79080,
+      "native_end_sample": 100776,
+      "start_sample": 840408,
+      "end_sample": 862104
+    },
+    {
+      "line": 9,
+      "native_start_sample": 3408,
+      "native_end_sample": 25320,
+      "start_sample": 907272,
+      "end_sample": 929184
+    },
+    {
+      "line": 10,
+      "native_start_sample": 3408,
+      "native_end_sample": 32064,
+      "start_sample": 995616,
+      "end_sample": 1024272
+    },
+    {
+      "line": 11,
+      "native_start_sample": 3384,
+      "native_end_sample": 59376,
+      "start_sample": 1042536,
+      "end_sample": 1098528
+    },
+    {
+      "line": 11,
+      "native_start_sample": 60816,
+      "native_end_sample": 81072,
+      "start_sample": 1110528,
+      "end_sample": 1130784
+    },
+    {
+      "line": 12,
+      "native_start_sample": 5304,
+      "native_end_sample": 43872,
+      "start_sample": 1166784,
+      "end_sample": 1205352
+    },
+    {
+      "line": 12,
+      "native_start_sample": 62688,
+      "native_end_sample": 95952,
+      "start_sample": 1218792,
+      "end_sample": 1252056
+    },
+    {
+      "line": 13,
+      "native_start_sample": 2904,
+      "native_end_sample": 73872,
+      "start_sample": 1265976,
+      "end_sample": 1336944
+    },
+    {
+      "line": 14,
+      "native_start_sample": 3384,
+      "native_end_sample": 41688,
+      "start_sample": 1343184,
+      "end_sample": 1381488
+    },
+    {
+      "line": 15,
+      "native_start_sample": 2424,
+      "native_end_sample": 17928,
+      "start_sample": 1418928,
+      "end_sample": 1434432
+    },
+    {
+      "line": 15,
+      "native_start_sample": 22776,
+      "native_end_sample": 46008,
+      "start_sample": 1458936,
+      "end_sample": 1482168
+    }
+  ],
+  "pauses": [
+    {
+      "kind": "leading",
+      "start_sample": 0,
+      "end_sample": 52080
+    },
+    {
+      "kind": "between_sentences",
+      "start_sample": 62856,
+      "end_sample": 69096
+    },
+    {
+      "kind": "between_sentences",
+      "start_sample": 114120,
+      "end_sample": 135264
+    },
+    {
+      "kind": "within_sentence",
+      "start_sample": 191640,
+      "end_sample": 205560
+    },
+    {
+      "kind": "between_sentences",
+      "start_sample": 259536,
+      "end_sample": 273456
+    },
+    {
+      "kind": "within_sentence",
+      "start_sample": 377976,
+      "end_sample": 385656
+    },
+    {
+      "kind": "between_sentences",
+      "start_sample": 409272,
+      "end_sample": 438072
+    },
+    {
+      "kind": "between_sentences",
+      "start_sample": 490296,
+      "end_sample": 517272
+    },
+    {
+      "kind": "within_sentence",
+      "start_sample": 528864,
+      "end_sample": 551448
+    },
+    {
+      "kind": "within_sentence",
+      "start_sample": 557736,
+      "end_sample": 567840
+    },
+    {
+      "kind": "within_sentence",
+      "start_sample": 578928,
+      "end_sample": 610632
+    },
+    {
+      "kind": "between_sentences",
+      "start_sample": 627072,
+      "end_sample": 644856
+    },
+    {
+      "kind": "between_sentences",
+      "start_sample": 741264,
+      "end_sample": 764808
+    },
+    {
+      "kind": "within_sentence",
+      "start_sample": 785544,
+      "end_sample": 805728
+    },
+    {
+      "kind": "within_sentence",
+      "start_sample": 827424,
+      "end_sample": 840408
+    },
+    {
+      "kind": "between_sentences",
+      "start_sample": 862104,
+      "end_sample": 907272
+    },
+    {
+      "kind": "between_sentences",
+      "start_sample": 929184,
+      "end_sample": 995616
+    },
+    {
+      "kind": "between_sentences",
+      "start_sample": 1024272,
+      "end_sample": 1042536
+    },
+    {
+      "kind": "within_sentence",
+      "start_sample": 1098528,
+      "end_sample": 1110528
+    },
+    {
+      "kind": "between_sentences",
+      "start_sample": 1130784,
+      "end_sample": 1166784
+    },
+    {
+      "kind": "within_sentence",
+      "start_sample": 1205352,
+      "end_sample": 1218792
+    },
+    {
+      "kind": "between_sentences",
+      "start_sample": 1252056,
+      "end_sample": 1265976
+    },
+    {
+      "kind": "between_sentences",
+      "start_sample": 1336944,
+      "end_sample": 1343184
+    },
+    {
+      "kind": "between_sentences",
+      "start_sample": 1381488,
+      "end_sample": 1418928
+    },
+    {
+      "kind": "within_sentence",
+      "start_sample": 1434432,
+      "end_sample": 1458936
+    },
+    {
+      "kind": "trailing",
+      "start_sample": 1482168,
+      "end_sample": 1482648
+    }
+  ],
+  "samples": 1482648,
+  "frames": 3089
+}
