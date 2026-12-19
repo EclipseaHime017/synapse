@@ -1,0 +1,9 @@
+note: "60 秒完整版"
+default: true           # 只写素材名时用这个策略
+sound: true             # 真机运行时同步播放 resources/<素材>/ 里的音频；找不到音频就静音运行
+
+# 来历（完整训练参数在 checkpoint-*/training-config.json，评测结果在 eval.yaml）
+motion: full
+recipe: mild
+trained: "2026-12-12"
+on_robot: "2026-12-12：完整跑完 5 次，效果不错；开头抬腿需要人扶"

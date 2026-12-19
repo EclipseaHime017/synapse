@@ -1,0 +1,36 @@
+baseline:
+  date: '2026-12-19'
+  seeds: 10
+  falls: 0
+  foot_tilt: 2.3
+  few_contacts: 6.5
+  cop_margin: 12.2
+  jitter: 0.011
+  rmse: 5.7
+gain0.7:
+  date: '2026-12-19'
+  seeds: 10
+  falls: 0
+  foot_tilt: 5.4
+  few_contacts: 15.0
+  cop_margin: 11.4
+  jitter: 0.023
+  rmse: 7.6
+push0.5:
+  date: '2026-12-19'
+  seeds: 10
+  falls: 0
+  foot_tilt: 5.2
+  few_contacts: 13.9
+  cop_margin: 11.6
+  jitter: 0.018
+  rmse: 6.4
+push1.0:
+  date: '2026-12-19'
+  seeds: 10
+  falls: 1
+  foot_tilt: 8.5
+  few_contacts: 23.2
+  cop_margin: 10.7
+  jitter: 0.035
+  rmse: 7.3

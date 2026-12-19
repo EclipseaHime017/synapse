@@ -1,0 +1,64 @@
+baseline:
+  date: '2026-12-19'
+  seeds: 10
+  falls: 0
+  foot_tilt: 1.0
+  few_contacts: 4.1
+  cop_margin: 20.6
+  jitter: 0.024
+  rmse: 8.1
+  highlights:
+    踢腿高度 cm:
+    - 5.6
+    - 32.2
+    深蹲骨盆 cm:
+    - 52.0
+    - 48.9
+gain0.85:
+  date: '2026-12-19'
+  seeds: 10
+  falls: 0
+  foot_tilt: 1.4
+  few_contacts: 4.9
+  cop_margin: 20.1
+  jitter: 0.026
+  rmse: 8.8
+  highlights:
+    踢腿高度 cm:
+    - 5.9
+    - 32.2
+    深蹲骨盆 cm:
+    - 51.4
+    - 48.9
+push0.5:
+  date: '2026-12-19'
+  seeds: 10
+  falls: 0
+  foot_tilt: 3.0
+  few_contacts: 9.5
+  cop_margin: 17.6
+  jitter: 0.032
+  rmse: 8.8
+  highlights:
+    踢腿高度 cm:
+    - 6.1
+    - 32.2
+    深蹲骨盆 cm:
+    - 52.2
+    - 48.9
+sole0.5:
+  date: '2026-12-19'
+  seeds: 10
+  falls: 0
+  foot_tilt: 1.1
+  few_contacts: 3.8
+  cop_margin: 22.2
+  jitter: 0.024
+  rmse: 8.0
+  highlights:
+    踢腿高度 cm:
+    - 5.6
+    - 32.2
+    深蹲骨盆 cm:
+    - 52.1
+    - 48.9

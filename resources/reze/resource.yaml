@@ -1,0 +1,89 @@
+title: Reze 舞蹈（17.6 秒）
+source:
+  kind: video
+  file: source/reze.mp4
+  note: 576x862 录屏，有掉帧
+default_version: ready
+prepare:
+  hands: true
+  facing:
+  - R:0-31:palm
+  - R:379-384:palm
+  - R:472-476:palm
+  - L:280-285:back
+  balance: 0
+eval:
+  fall_height_margin: 0.2
+  highlights:
+  - name: 踢腿高度 cm
+    body: right_ankle_roll_link
+    measure: max_height
+    start_s: 8.5
+    end_s: 9.8
+  - name: 深蹲骨盆 cm
+    body: pelvis
+    measure: median_height
+    start_s: 16.4
+    end_s: 17.6
+versions:
+  footlock-v1:
+    file: versions/footlock-v1.npz
+    note: 第一版重定向
+    from: pose
+    made_by: retarget_g1（旧版，无脚部锁定）
+    frames: 879
+    seconds: 17.58
+    lead_s: 0.0
+    offset_s: 0.0
+    sha256: 7595dbec595858f90107eb18033b047e2ee643b63cf4c474e85ba940d686ecc5
+  footlock:
+    file: versions/footlock.npz
+    note: 脚部锁定；手腕不跟随
+    from: pose
+    made_by: retarget_g1
+    frames: 879
+    seconds: 17.58
+    lead_s: 0.0
+    offset_s: 0.0
+    sha256: 7b81907439d2572e6bf7412ded68507e9117496f77609b5a1fc502e279262344
+  retarget:
+    file: versions/retarget.npz
+    note: 手腕跟随视频里的手掌朝向
+    from: pose
+    made_by: retarget_g1 --hands
+    frames: 879
+    seconds: 17.58
+    lead_s: 0.0
+    offset_s: 0.0
+    sha256: d1334c22f435c76e9525469eafa4d96d689b104c629d8d1b7c278896f72cf1c3
+  clear:
+    file: versions/clear.npz
+    note: 手臂避让（橡胶手）；训练用的参考由它生成
+    from: retarget
+    made_by: avoid_collisions
+    frames: 879
+    seconds: 17.58
+    lead_s: 0.0
+    offset_s: 0.0
+    sha256: 80cb8e1d8a134cbc7ec8a1f40eddca4231b4bbfc737928332e866d9262f4524a
+  clear-revo2:
+    file: versions/clear-revo2.npz
+    note: 手臂避让（橡胶手和 Revo2 灵巧手都避开）；只用于灵巧手演示视频
+    from: retarget
+    made_by: avoid_collisions --fingers
+    frames: 879
+    seconds: 17.58
+    lead_s: 0.0
+    offset_s: 0.0
+    sha256: 829f0335989f1bed0f5e419883157b60a7ae4186c0e660cb3fc83a8b9dc60e52
+  ready:
+    file: versions/ready.npz
+    note: 落脚点已修，加前后站立；15.9 秒的跳跃改成换步，没有做 ZMP 修正
+    from: clear
+    made_by: plant_feet --balance 0
+    frames: 1279
+    seconds: 25.58
+    lead_s: 3.5
+    offset_s: 0.0
+    iterations: 9000
+    sha256: 4ec28e7ceab1a8c8f51c3023a2c1aaf140bf7de2b3320c64bf7b72b889ddf9da

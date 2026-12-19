@@ -1,0 +1,15 @@
+click==8.5.1
+cyclonedds==0.10.2
+flatbuffers==25.12.19
+markdown-it-py==4.3.0
+mdurl==0.1.2
+numpy==2.5.5
+onnxruntime==1.32.0
+packaging==26.4
+protobuf==7.37.0
+Pygments==2.21.0
+PyYAML==6.0.4
+rich==15.0.0
+rich-click==1.9.9
+setuptools==84.2.1
+unitree_sdk2py==1.0.1

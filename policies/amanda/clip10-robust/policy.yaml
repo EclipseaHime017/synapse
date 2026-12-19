@@ -1,0 +1,9 @@
+note: "PD 增益和推力扰动；更不容易倒，但抖动更大"
+default: false          # 只写素材名时用这个策略
+sound: false            # 真机运行时同步播放 resources/<素材>/ 里的音频；找不到音频就静音运行
+
+# 来历（完整训练参数在 checkpoint-*/training-config.json，评测结果在 eval.yaml）
+motion: clip10
+recipe: robust
+trained: "2026-12-11"
+on_robot: "2026-12-12：跑了 5 次，4 次跑完，1 次因 lowstate 超时中断"

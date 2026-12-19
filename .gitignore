@@ -1,24 +1,27 @@
-# Environments, runtimes and caches (machine-local, large)
+# 机器本地：环境、运行时、缓存、第三方模型
 /envs/
 /runtime/
 /cache/
 /private-home/
+/models/
 /tmp/
 
-# Stray partial site-packages copy left from the migration (unreferenced)
-/Supermimic/
-
-# Large artifacts: weights, training runs, logs, media, generated motions
-/models/
+# 产物：仿真和部署日志、视频、旧实验
 /runs/
-/logs/
-/data/checkpoint-*/
+/outputs/
+/archive/
+
+# 素材和策略只把说明文件（.yaml）纳入版本管理，大文件留在本地
+/resources/*/*
+!/resources/*/resource.yaml
+/policies/*/*/*
+!/policies/*/*/*.yaml
+
 *.pt
 *.onnx
 *.npz
 *.mp4
+*.wav
 wandb/
-
-# Python
 __pycache__/
 *.pyc

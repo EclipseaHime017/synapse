@@ -1,0 +1,43 @@
+# 训练配方，用 ./train.sh <素材> --recipe <名字> 选择。
+# options 的每个键对应 src/train/train.py 的一个选项；extends 继承另一个配方，同名键以自己的为准。
+default: stable
+
+recipes:
+  base:
+    description: 最初的配方：没有额外扰动，也没有防摇脚约束
+    options:
+      num-envs: 512
+      iterations: 6000          # resource.yaml 里的动作版本可以另外指定
+      history-length: 10
+      wm-batch-size: 256
+      wm-batches: 10
+      policy-batch-size: 512
+      buffer-size: 1000
+      replay-ratio: 16
+      seed: 42
+
+  robust:
+    description: 加随机扰动：PD 增益 ±25%，每 1–3 秒推一次
+    extends: base
+    options:
+      robust: true
+
+  smooth:
+    description: robust 加大动作变化惩罚（0.1 → 0.3），关节目标更平滑
+    extends: robust
+    options:
+      action-rate-weight: 0.3
+
+  mild:
+    description: smooth 的扰动幅度减半（PD 增益 ±12.5%，推力减半）
+    extends: smooth
+    options:
+      robust-scale: 0.5
+
+  stable:
+    description: mild 加防摇脚约束。仿真里支撑脚最稳、不摔倒；代价是踢腿、抬腿会做小
+    extends: mild
+    options:
+      foot-flat-weight: 10      # 支撑脚不平的惩罚；调小可以换回更大的抬腿
+      foot-tilt-limit: 20       # 支撑脚倾斜超过这个角度（度）就判摔倒
+      foot-shrink: 0.01         # 训练用的脚底每边缩小 1 cm，给真机留余量
