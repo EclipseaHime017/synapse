@@ -11,11 +11,17 @@
 /outputs/
 /archive/
 
-# 素材和策略只把说明文件（.yaml）纳入版本管理，大文件留在本地
-/resources/*/*
-!/resources/*/resource.yaml
-/policies/*/*/*
-!/policies/*/*/*.yaml
+# 素材和策略都只留在本机；仓库里只有 reze 的说明文件，作为配置示例
+/resources/*
+!/resources/reze/
+/resources/reze/*
+!/resources/reze/resource.yaml
+/policies/*
+!/policies/reze/
+/policies/reze/*
+!/policies/reze/stable/
+/policies/reze/stable/*
+!/policies/reze/stable/*.yaml
 
 *.pt
 *.onnx

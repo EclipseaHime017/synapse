@@ -1,8 +1,0 @@
-note: "第一段，加抬脚高度项（权重 2）"
-default: true           # 只写素材名时用这个策略
-sound: false            # 真机运行时同步播放 resources/<素材>/ 里的音频；找不到音频就静音运行
-
-# 来历（完整训练参数在 checkpoint-*/training-config.json，评测结果在 eval.yaml）
-motion: part1
-recipe: stable
-trained: "2026-12-20"
