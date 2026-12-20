@@ -201,6 +201,15 @@ def check_against_source(out, z, s, e, offset):
     return report
 
 
+def cut_tracks(z, start, end, before=0, after=0, fps=50.0):
+    """Frames [start, end) of the tracks plant_feet adds, for a clip with that many stance frames around it."""
+    if "source_time" in z:
+        t = z["source_time"][start:end]
+        z["source_time"] = np.r_[t[0] - np.arange(before, 0, -1) / fps, t, t[-1] + np.arange(1, after + 1) / fps].astype(np.float32)
+    if "foot_contact" in z:
+        z["foot_contact"] = np.pad(z["foot_contact"][start:end], ((before, after), (0, 0)), constant_values=True)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("motion", type=Path)
@@ -227,6 +236,7 @@ def main():
     if not (args.snap or args.buffer):
         for k in PER_FRAME:
             z[k] = z[k][start:end]
+        cut_tracks(z, start, end)
         z["clip_of"], z["clip_frames"] = np.array(args.motion.name), np.array([start, end])
         out = args.out or args.motion.with_name(f"{args.motion.stem}_{args.start_s:g}-{args.end_s:g}s.npz")
         np.savez(out, **z)
@@ -260,9 +270,11 @@ def main():
         z["buffer_layout_frames"] = layout
         z["buffer_layout_names"] = np.array(["hold_in", "blend_in", "motion", "blend_out", "hold_out"])
         z["stance_joint_pos"] = default_stance(z["joint_names"].tolist()).astype(np.float32)
+        cut_tracks(z, s, e + 1, int(layout[:2].sum()), int(layout[3:].sum()), fps)
     else:
         for k in PER_FRAME:
             z[k] = z[k][s:e + 1]
+        cut_tracks(z, s, e + 1)
     z["clip_of"], z["clip_frames"] = np.array(args.motion.name), np.array([s, e + 1])
     tag = f"{args.start_s:g}-{args.end_s:g}s" + ("_snap" if args.snap else "") + ("_buffered" if args.buffer else "")
     out = args.out or args.motion.with_name(f"{args.motion.stem}_{tag}.npz")

@@ -60,4 +60,4 @@
 
 **把新策略带到接机器人的电脑**：复制 `policies/<素材>/<策略>/`；要播放音频再复制 `resources/<素材>/` 里的 `resource.yaml` 和 `audio.wav`。第一次要复制整个项目（含 `envs/deploy`、`runtime/`）。
 
-测试：`PYTHONPATH=src envs/deploy/bin/python -m unittest discover -s tests`
+测试：`PYTHONPATH=src envs/sim/bin/python -m unittest discover -s tests`（换成 `envs/deploy` 时跳过重定向部分）

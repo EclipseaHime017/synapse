@@ -198,11 +198,19 @@ def best_path(t, R, cost, px, T):
     A real turn moves them in the image; a change of reading of the same picture does not, and is expensive."""
     by = [np.flatnonzero(t == k) for k in range(T)]
     total, back = np.full(len(t), np.inf), np.full(len(t), -1)
+    far, far_i = np.inf, -1  # best end more than max_skip frames ago: the path goes on after a longer gap
     for k in range(T):
+        old = by[k - PATH["max_skip"] - 1] if k > PATH["max_skip"] else []
+        if len(old):
+            i = old[total[old].argmin()]
+            if total[i] - PATH["skip"] * t[i] < far:
+                far, far_i = total[i] - PATH["skip"] * t[i], i
         if not len(by[k]):
             continue
         best = np.full(len(by[k]), PATH["skip"] * k)
         prev = np.full(len(by[k]), -1)
+        if far + PATH["skip"] * (k - 1) + PATH["step_cap"] < PATH["skip"] * k:
+            best[:], prev[:] = far + PATH["skip"] * (k - 1) + PATH["step_cap"], far_i
         for gap in range(1, min(PATH["max_skip"] + 1, k) + 1):
             p = by[k - gap]
             if not len(p):

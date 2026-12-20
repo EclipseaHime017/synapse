@@ -98,6 +98,10 @@ def prepare(args) -> None:
         options["facing"] = args.facing
     if args.balance is not None:
         options["balance"] = args.balance
+    if args.squat is not None:
+        options["squat"] = args.squat
+    if args.max_turn is not None:
+        options["max_turn"] = args.max_turn
     tail = args.suffix or ""
     if tail:
         check_name("x" + tail, "版本")
@@ -139,8 +143,13 @@ def prepare(args) -> None:
                                **{"from": names["retarget"]}, **frames(files[step]))
         elif step == "ready":
             before = names["clear"] if resource.is_video else resource.version("raw" if "raw" in resource.versions else None)
-            run("sim", "motion.plant_feet", [resource.path(before), "--balance", options["balance"], "--out", files["ready"]])
-            resource.add_version(names[step], files[step], default=True, note="修落脚点，加前后站立", made_by=f"plant_feet --balance {options['balance']}",
+            how = ["--balance", options["balance"], *(["--squat", *options["squat"]] if options.get("squat") else []),
+                   *(["--max-turn", options["max_turn"]] if options.get("max_turn") else [])]
+            planted = work / "planted.npz" if resource.is_video else files["ready"]
+            run("sim", "motion.plant_feet", [resource.path(before), *how, "--out", planted])
+            if resource.is_video:  # the legs have moved: keep the hands off them
+                run("sim", "motion.avoid_collisions", [relative(planted), "--out", files["ready"]])
+            resource.add_version(names[step], files[step], default=True, note="修落脚点，加前后站立", made_by=" ".join(map(str, ["plant_feet", *how])),
                                offset_s=resource.versions[before].get("offset_s", 0.0), **{"from": before}, **frames(files[step]))
     resource.data["prepare"] = options
     resource.save()
@@ -160,12 +169,22 @@ def cut(args) -> None:
     if name in resource.versions:
         raise LibraryError(f"版本 {resource.name}/{name} 已存在，换一个 --name")
     source, out = resource.path(version), resource.dir / "versions" / f"{name}.npz"
-    run("sim", "motion.clip_motion", [source, args.start, args.end, *([] if args.no_stance else ["--snap", "--buffer"]), "--out", out])
+    span, work = [f"{args.start:g}", f"{args.end:g}"], resource.dir / "work"
+    if args.no_stance:
+        run("sim", "motion.clip_motion", [source, *span, "--out", out])
+        made = " ".join(["clip_motion", *span])
+    else:
+        how = ["--span", *span, "--balance", (resource.data.get("prepare") or {}).get("balance", 3)]
+        planted = work / f"planted-{name}.npz" if resource.is_video else out
+        work.mkdir(exist_ok=True)
+        run("sim", "motion.plant_feet", [source, *how, "--out", planted])
+        if resource.is_video:
+            run("sim", "motion.avoid_collisions", [relative(planted), "--out", out])
+        made = " ".join(map(str, ["plant_feet", *how]))
     with np.load(str(source), allow_pickle=False) as z:
         lead = int(z["buffer_layout_frames"][:2].sum()) if "buffer_layout_frames" in z.files else 0
     with np.load(str(out), allow_pickle=False) as z:
         first = int(z["clip_frames"][0])
-    made = f"clip_motion {args.start:g} {args.end:g}" + ("" if args.no_stance else " --snap --buffer")
     resource.add_version(name, out, note=args.note or f"从 {version} 截取 {args.start:g}–{args.end:g} 秒", made_by=made,
                        offset_s=round(float(resource.versions[version].get("offset_s", 0.0)) + (first - lead) / 50, 3), **{"from": version}, **frames(out))
     say(f"已生成 {resource.name}/{name}：{resource.versions[name]['seconds']} 秒。训练：./train.sh {resource.name}/{name} --name <策略名>")

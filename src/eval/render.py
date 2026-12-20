@@ -4,7 +4,8 @@
 
 job.json: {"out": "x.mp4", "fps": 50, "speed": 1, "start_s": 0, "end_s": 17.6, "camera_report": "versions/x.json" or null,
            "columns": [{"video": "reze.mp4", "label": "..."}, {"motion": "ready.npz", "frame": 175, "offset_s": 0}, ...]}
-frame and offset_s say which frame of a 50 Hz motion or rollout is at which time of the motion's clock. With
+frame and offset_s say which frame of a 50 Hz motion or rollout is at which time of the motion's clock. A video may
+name a motion as its "clock": where that motion was slowed down (source_time in the NPZ), the video slows with it. With
 camera_report (a retarget_g1 report) the G1 is seen from the source video's camera, otherwise from a fixed camera in
 front that covers the whole path. "labels": true writes each column's label and the time; the default is no text.
 A rollout that ended early (a fall) leaves its column grey from there on.
@@ -44,6 +45,36 @@ class Track:
 
     def index(self, clock):
         return self.frame + round((clock - self.offset) * RATE)
+
+
+class Video:
+    """Source frames by the motion's clock, read in order."""
+
+    def __init__(self, column, start, fps, width):
+        self.size, self.fps, self.image, self.at = (HEIGHT, width, 3), fps, None, -1
+        self.times = None
+        if "clock" in column:
+            with np.load(column["clock"], allow_pickle=False) as z:
+                if "source_time" in z.files:
+                    self.times = z["source_time"].astype(float)
+            self.frame, self.offset = int(column["frame"]), float(column["offset_s"])
+        self.start = max(self.time(start), 0.0)
+        self.proc = subprocess.Popen(["ffmpeg", "-v", "error", "-ss", f"{self.start:.4f}", "-i", column["video"], "-vf", f"scale={width}:{HEIGHT}",
+                                      "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], stdout=subprocess.PIPE)
+
+    def time(self, clock):
+        if self.times is None:
+            return clock
+        k = self.frame + (clock - self.offset) * RATE
+        return float(np.interp(k, np.arange(len(self.times)), self.times))
+
+    def read(self, clock):
+        want = round((self.time(clock) - self.start) * self.fps)
+        while self.at < want:  # a slowed part shows a frame more than once
+            raw = self.proc.stdout.read(math.prod(self.size))
+            self.image = np.frombuffer(raw, np.uint8).reshape(self.size) if len(raw) == math.prod(self.size) else None
+            self.at += 1
+        return self.image if want >= 0 else None  # the stance before the dance has no source video
 
 
 def source_camera(report_path, model):
@@ -91,12 +122,7 @@ def main():
     adr = np.array([model.joint(j).qposadr[0] for j in g1_model.G1_JOINT_NAMES])
 
     n = round((job["end_s"] - job["start_s"]) * fps)
-    videos = {}
-    for i, c in enumerate(columns):
-        if "video" in c:
-            lead = max(-job["start_s"], 0.0)  # the stance before the dance has no source video
-            videos[i] = subprocess.Popen(["ffmpeg", "-v", "error", "-ss", f"{max(job['start_s'], 0.0):.4f}", "-i", c["video"], "-vf", f"scale={width}:{HEIGHT}",
-                                          "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], stdout=subprocess.PIPE), round(lead * fps)
+    videos = {i: Video(c, job["start_s"], fps, width) for i, c in enumerate(columns) if "video" in c}
     filters = [f"drawbox=x={k * width - 1}:y=0:w=2:h=ih:color=white@0.8:t=fill" for k in range(1, len(columns))]
     if job.get("labels"):
         style = f"fontfile={FONT}:fontsize=22:fontcolor=white:box=1:boxcolor=black@0.6:boxborderw=5"
@@ -117,9 +143,8 @@ def main():
             row = []
             for i in range(len(columns)):
                 if i in videos:
-                    proc, lead = videos[i]
-                    raw = proc.stdout.read(width * HEIGHT * 3) if t >= lead else b""
-                    row.append(np.frombuffer(raw, np.uint8).reshape(HEIGHT, width, 3) if len(raw) == width * HEIGHT * 3 else blank)
+                    image = videos[i].read(job["start_s"] + t / fps)
+                    row.append(blank if image is None else image)
                     continue
                 track = tracks[i]
                 k = track.index(job["start_s"] + t / fps)
@@ -133,9 +158,9 @@ def main():
                 renderer.update_scene(data, camera=cam)
                 row.append(renderer.render())
             enc.stdin.write(np.hstack(row).tobytes())
-    for proc, _ in videos.values():  # the video may be longer than the window shown
-        proc.kill()
-        proc.wait()
+    for video in videos.values():  # it may be longer than the window shown
+        video.proc.kill()
+        video.proc.wait()
     enc.stdin.close()
     if enc.wait():
         raise SystemExit("ffmpeg failed")

@@ -15,6 +15,8 @@ The robot keeps its own proportions; what is copied from the human is orientatio
   * thigh, shin, upper arm, forearm and hand directions are copied with the robot's segment lengths;
   * ankle positions follow the human ankles scaled by the leg-length ratio, widened to the robot's hip
     width in the pelvis heading frame; the root follows the scaled pelvis;
+  * steady root (default on): while a foot stands still in the picture, the whole body is shifted horizontally
+    so that this foot also stands still in 3D; one camera measures the distance poorly, and the estimate sways;
   * foot lock (default on): each stance phase of a foot (human ankle low and slow, short gaps filled,
     short blips dropped) gets one ankle position and one heading, the phase average; swing phases blend
     the offset from one lock to the next so nothing jumps at lift-off or touch-down, and the IK weights
@@ -47,6 +49,8 @@ import mujoco
 import numpy as np
 from scipy.linalg import solveh_banded
 from scipy.ndimage import gaussian_filter1d
+from scipy.sparse import diags, identity
+from scipy.sparse.linalg import splu
 
 from motion.csv_to_npz import convert
 from robot import g1_model
@@ -199,7 +203,7 @@ def world_frame(h, mode="auto", ankle_speed_max=0.4):
         spread = float(sv[1] / np.sqrt(len(pts)))
         angle = float(np.degrees(np.arccos(np.clip(n @ up0, -1, 1))))
         info.update(plane_spread_m=spread, plane_vs_trunk_deg=angle)
-        if mode == "plane" or (spread > 0.3 and angle < 10.0):
+        if mode == "plane" or (spread > 0.2 and angle < 10.0):
             up = n
     info["up_source"] = "ankle plane" if up is not up0 else ("level camera" if mode == "camera" else "trunk line")
     level = np.median(pts @ up) if len(pts) else np.min(ank @ up)
@@ -213,6 +217,41 @@ def world_frame(h, mode="auto", ankle_speed_max=0.4):
     origin = mid0 + (level - mid0 @ up) * up
     info["camera_height_m"] = float(-(origin @ up))
     return r_wc, origin, info
+
+
+def steady_root(h, r_wc, origin, still=(0.12, 0.22), low=(0.08, 0.12)):
+    """Horizontal shift (T,3) in world axes that keeps a standing foot where it is.
+
+    One camera gives the distance to the performer poorly: the whole body drifts back and forth by several cm
+    while a foot that stands does not move in the picture. Minimises the motion of feet that are low and still
+    in the image (m/s at their depth, still = fully / not at all), with a weak pull to the estimate that is
+    weaker along the view than across it, and a smooth shift where no foot stands."""
+    n = len(h.joints)
+    view = r_wc @ np.array([0.0, 0.0, 1.0])
+    view = normalize(np.array([view[0], view[1], 0.0]))
+    axes = np.stack([view, np.cross([0.0, 0.0, 1.0], view)])  # along the view, across it
+    feet, weight = [], []
+    for s in SIDES:
+        a = h.p(f"ankle_{s}")
+        uv = gaussian_filter1d(a[:, :2] / a[:, 2:], 1.0, axis=0, mode="nearest")
+        v = np.linalg.norm(np.gradient(uv, axis=0), axis=1) * h.fps * a[:, 2]
+        w = (a - origin) @ r_wc.T
+        c = np.clip((still[1] - v) / (still[1] - still[0]), 0, 1) * np.clip((low[1] - w[:, 2]) / (low[1] - low[0]), 0, 1)
+        feet.append(w @ axes.T)
+        weight.append(np.minimum(c[1:], c[:-1]))
+    d1 = diags([-1.0, 1.0], [0, 1], shape=(n - 1, n))
+    d2 = diags([1.0, -2.0, 1.0], [0, 1, 2], shape=(n - 2, n))
+    shift = np.zeros((n, 2))
+    for k, pull in enumerate((0.01, 0.03)):
+        a = pull ** 2 * identity(n) + 0.3 ** 2 * d2.T @ d2
+        b = np.zeros(n)
+        for f, w in zip(feet, weight):
+            a = a + d1.T @ diags(w) @ d1
+            b -= d1.T @ (w * np.diff(f[:, k]))
+        shift[:, k] = splu(a.tocsc()).solve(b)
+    info = {"standing_fraction": float((np.max(weight, axis=0) > 0.5).mean()),
+            "shift_cm_rms_max": [float(100 * np.sqrt((shift ** 2).sum(1).mean())), float(100 * np.linalg.norm(shift, axis=1).max())]}
+    return shift @ axes, info
 
 
 # ---- robot side --------------------------------------------------------------------
@@ -632,6 +671,7 @@ def main():
     p.add_argument("--sigma-post", type=float, default=1.0, help="post-IK smoothing of the robot trajectory")
     p.add_argument("--iters", type=int, default=20)
     p.add_argument("--no-foot-lock", action="store_true", help="let support feet follow the estimate freely")
+    p.add_argument("--no-steady-root", action="store_true", help="keep the estimated distance to the camera, jitter included")
     p.add_argument("--jump-cost", type=float, default=60.0,
                    help="arm splice: direction error (deg) worth one radian of joint jump between frames")
     p.add_argument("--up", choices=("auto", "trunk", "camera", "plane"), default="auto",
@@ -642,6 +682,9 @@ def main():
     t0 = time.time()
     h = Human(args.hmr, args.start_s, args.end_s, args.sigma_pos, args.sigma_root, args.sigma_rot)
     r_wc, origin, frame_info = world_frame(h, args.up)
+    if not args.no_steady_root:
+        shift, frame_info["steady_root"] = steady_root(h, r_wc, origin)
+        h.joints += (shift @ r_wc)[:, None]
     rb = Robot()
     human_leg = np.median(np.linalg.norm(h.p("knee_L") - h.p("hip_L"), axis=1)
                           + np.linalg.norm(h.p("ankle_L") - h.p("knee_L"), axis=1))

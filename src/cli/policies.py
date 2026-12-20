@@ -363,7 +363,7 @@ def render(resource: Resource, version: str, columns: List[Dict[str, Any]], out:
     fps = 50.0
     if resource.is_video and resource.source and resource.source.is_file():
         fps = 30.0
-        columns = [{"video": str(resource.source), "label": "原视频"}, *columns]
+        columns = [{"video": str(resource.source), "label": "原视频", "clock": str(resource.path(version)), "frame": first, "offset_s": offset}, *columns]
     report = camera_report(resource, version) if resource.is_video else None
     jobs = []
     for speed in (1.0, 0.5) if slow else (1.0,):

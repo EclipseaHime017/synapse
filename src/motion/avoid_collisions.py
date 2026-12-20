@@ -289,8 +289,8 @@ def change_report(arms, rows, out, fingers, fps):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("motion", type=Path, help="retarget_g1.py output stem (.csv/.json)")
-    p.add_argument("--out", type=Path, required=True, help="output path stem (.csv/.npz/.json are added)")
+    p.add_argument("motion", type=Path, help="retarget_g1.py output stem (.csv/.json), or a training motion (.npz)")
+    p.add_argument("--out", type=Path, required=True, help="output path stem (.csv/.npz/.json are added; .npz only for an .npz)")
     p.add_argument("--fingers", type=Path, help="retarget_fingers.py output: keep these hands clear too")
     p.add_argument("--margin", type=float, default=0.008, help="distance to keep, m")
     p.add_argument("--iters", type=int, default=200)
@@ -300,6 +300,25 @@ def main():
         raise SystemExit("--out must not overwrite the input motion")
 
     t0 = time.time()
+    if args.motion.suffix == ".npz":
+        with np.load(args.motion, allow_pickle=False) as z:
+            motion = {k: z[k] for k in z.files}
+        rows, fps, arms = motion_rows(motion).astype(float), float(motion["fps"].item()), Arms()
+        overlap = 0.0
+        for row in rows:
+            arms.pose(row, None, row[arms.cols])
+            overlap = max(overlap, arms.overlap())
+        if overlap <= TOLERANCE:
+            np.savez(args.out, **motion)
+            print(f"{args.out}: the arms are clear already ({time.time() - t0:.0f} s)")
+            return
+        joints, before, after, _ = clear_motion(arms, rows, [None] * len(rows), [], args.margin, args.iters)
+        rows[:, arms.cols] = joints
+        motion.update(convert(rows, fps, fps, source=args.motion.name))
+        np.savez(args.out, **motion)
+        print(f"{args.out}: arms overlapped by up to {1000 * before.max():.0f} mm in {int((before > TOLERANCE).sum())} frames, "
+              f"now {1000 * after.max():.1f} mm in {int((after > TOLERANCE).sum())} ({time.time() - t0:.0f} s)")
+        return
     rows = np.loadtxt(args.motion.with_suffix(".csv"), delimiter=",", ndmin=2)
     report = json.loads(args.motion.with_suffix(".json").read_text())
     hand, names, fingers, fingers50 = None, (), [None] * len(rows), None

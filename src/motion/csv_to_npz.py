@@ -18,6 +18,8 @@ from robot import g1_model
 
 def resample(rows, input_fps, output_fps):
     """rows (N,36) with quat xyzw -> (pos, quat wxyz, joints) at output_fps, as mjlab's MotionLoader."""
+    if input_fps == output_fps:
+        return rows[:, :3], rows[:, [6, 3, 4, 5]], rows[:, 7:]
     pos_in, quat_in, q_in = rows[:, :3], rows[:, [6, 3, 4, 5]], rows[:, 7:]
     n = len(rows)
     duration = (n - 1) / input_fps
