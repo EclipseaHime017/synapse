@@ -30,6 +30,16 @@ def foot_tilt_sq(pred_rot_mat: torch.Tensor, foot_ids: torch.Tensor) -> torch.Te
   return 2.0 * (1.0 - pred_rot_mat[..., foot_ids, 2, 2])
 
 
+def foot_lift_shortfall(
+  pred_pos: torch.Tensor, target_pos: torch.Tensor, foot_ids: torch.Tensor, foot_floor_z: torch.Tensor
+) -> torch.Tensor:
+  """Squared share of the reference height that each lifted foot is missing: 0 at or above it, 1 for a foot left on
+  the floor, whether the reference lifts it 5 cm or 50. Feet count as lifted where stance_weight's height fades out."""
+  height = target_pos[..., foot_ids, 2] - foot_floor_z
+  missing = (target_pos[..., foot_ids, 2] - pred_pos[..., foot_ids, 2]).clamp(min=0) / height.clamp(min=0.04)
+  return ((height - 0.02) / 0.02).clamp(0, 1) * missing**2
+
+
 def _reanchor_targets(
   target_pos: torch.Tensor,
   target_quat: torch.Tensor,
@@ -75,6 +85,7 @@ def tracking_reward(
   foot_flat_weight: float = 0.0,
   foot_ids: torch.Tensor | None = None,
   foot_floor_z: torch.Tensor | None = None,
+  foot_lift_weight: float = 0.0,
 ) -> torch.Tensor:
   """Gaussian-kernel reward matching the motion-tracking env.
 
@@ -111,4 +122,7 @@ def tracking_reward(
     # simulator but not on the real robot.
     stance = stance_weight(target_pos, target_lin_vel, foot_ids, foot_floor_z)
     penalty = penalty + foot_flat_weight * (stance * foot_tilt_sq(pred_rot_mat, foot_ids)).sum(-1)
+  if foot_lift_weight > 0.0:
+    # The position term averages over all bodies, so skipping a step or a leg lift costs almost nothing there.
+    penalty = penalty + foot_lift_weight * foot_lift_shortfall(pred_pos, target_pos, foot_ids, foot_floor_z).sum(-1)
   return dt * (reward - penalty)

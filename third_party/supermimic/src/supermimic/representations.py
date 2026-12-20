@@ -464,6 +464,7 @@ class StateRepresentation(nn.Module, ABC):
       getattr(self, "foot_flat_weight", 0.0),
       self._foot_ids,
       self._foot_floor_z,
+      getattr(self, "foot_lift_weight", 0.0),
     )
 
   def foot_tilt_excess(

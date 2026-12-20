@@ -63,6 +63,8 @@ class BaseRunnerCfg:
   the policy is trained on. Keep the env's ``action_rate_l2`` weight in step."""
   foot_flat_weight: float = 0.0
   """Penalty on the tilt^2 of a reference support foot in the world-model reward. 0 disables."""
+  foot_lift_weight: float = 0.0
+  """Penalty on the share of its height that a foot lifted in the reference is missing. 0 disables."""
   foot_tilt_limit_deg: float = 0.0
   """A reference support foot tilted beyond this ends the episode (world model and simulator alike);
   the simulator side is added by the training script. 0 disables."""
@@ -161,6 +163,7 @@ def build_world_model(cfg: BaseRunnerCfg, env, device: str) -> WorldModel:
   representation.bind(env.unwrapped, sim_context)
   representation.action_rate_weight = cfg.action_rate_weight
   representation.foot_flat_weight = cfg.foot_flat_weight
+  representation.foot_lift_weight = cfg.foot_lift_weight
   representation.foot_tilt_limit = math.radians(cfg.foot_tilt_limit_deg)
 
   print(

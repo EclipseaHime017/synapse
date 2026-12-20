@@ -207,6 +207,10 @@ def main():
     parser.add_argument("--foot-flat-weight", type=float, default=0.0,
                         help="penalty on the tilt^2 of a reference support foot (rad^2) in the reward the policy "
                              "trains on: keeps it from balancing on the edge of its foot. 0 disables")
+    parser.add_argument("--foot-lift-weight", type=float, default=0.0,
+                        help="penalty on a foot that stays lower than the reference lifts it, as the squared share of "
+                             "that height (1 = left on the floor): keeps steps and leg lifts from being skipped. "
+                             "0 disables")
     parser.add_argument("--foot-tilt-limit", type=float, default=0.0, metavar="DEG",
                         help="a reference support foot tilted beyond this ends the episode, in the simulator and "
                              "in the world model. 0 disables")
@@ -261,6 +265,7 @@ def main():
     runner_cfg.sampling_mode = "uniform"
     runner_cfg.action_rate_weight = args.action_rate_weight  # the reward the policy trains on
     runner_cfg.foot_flat_weight = args.foot_flat_weight
+    runner_cfg.foot_lift_weight = args.foot_lift_weight
     runner_cfg.foot_tilt_limit_deg = args.foot_tilt_limit
     runner_cfg.run_name = args.run_name
     runner_cfg.max_iterations = args.iterations
