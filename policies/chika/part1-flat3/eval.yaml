@@ -1,0 +1,64 @@
+baseline:
+  date: '2026-12-20'
+  seeds: 10
+  falls: 0
+  foot_tilt: 1.4
+  few_contacts: 2.1
+  cop_margin: 18.3
+  jitter: 0.021
+  rmse: 7.0
+  highlights:
+    右脚后踢 cm:
+    - 48.2
+    - 50.0
+    右腿抬起 cm:
+    - 6.9
+    - 31.4
+gain0.85:
+  date: '2026-12-20'
+  seeds: 10
+  falls: 0
+  foot_tilt: 2.5
+  few_contacts: 3.9
+  cop_margin: 17.5
+  jitter: 0.027
+  rmse: 7.6
+  highlights:
+    右脚后踢 cm:
+    - 40.4
+    - 50.0
+    右腿抬起 cm:
+    - 6.7
+    - 31.4
+push0.5:
+  date: '2026-12-20'
+  seeds: 10
+  falls: 0
+  foot_tilt: 4.0
+  few_contacts: 8.4
+  cop_margin: 17.7
+  jitter: 0.03
+  rmse: 7.7
+  highlights:
+    右脚后踢 cm:
+    - 41.2
+    - 50.0
+    右腿抬起 cm:
+    - 6.9
+    - 31.4
+sole0.5:
+  date: '2026-12-20'
+  seeds: 10
+  falls: 0
+  foot_tilt: 2.2
+  few_contacts: 2.3
+  cop_margin: 19.4
+  jitter: 0.022
+  rmse: 7.0
+  highlights:
+    右脚后踢 cm:
+    - 49.8
+    - 50.0
+    右腿抬起 cm:
+    - 6.7
+    - 31.4
