@@ -79,6 +79,41 @@ class StepPlan(unittest.TestCase):
     self.assertAlmostEqual(stances[0][0][2][1], 0.12, places=3)
 
 
+class StanceBlend(unittest.TestCase):
+  def setUp(self):
+    from robot import g1_model
+    self.legs = plant_feet.Legs()
+    self.q_def = clip_motion.default_stance(list(g1_model.G1_JOINT_NAMES))
+    self.legs.set(np.zeros(3), [1.0, 0, 0, 0], self.q_def)
+    self.legs.fk()
+    self.height = -self.legs.foot(0)[0][2]  # pelvis over the soles in the stance
+
+  def end(self, drop):
+    """A motion frame on both feet, 3 cm wider each side than the stance and `drop` m lower."""
+    feet = [self.legs.foot(j) for j in range(2)]
+    foot_p = np.array([[f[0][0], f[0][1] + (0.03 if j == 0 else -0.03), 0.0] for j, f in enumerate(feet)])
+    return dict(pelvis_p=np.array([0.0, 0.0, self.height - drop]), pelvis_r=np.eye(3), q=self.q_def,
+                foot_p=foot_p, foot_r=np.array([f[1] for f in feet]), v_pelvis=np.zeros(3), w_pelvis=np.zeros(3),
+                v_q=np.zeros_like(self.q_def))
+
+  def test_a_squat_is_left_on_both_feet_and_the_step_taken_standing(self):
+    _, blend, contact, notes = plant_feet.blend_targets(self.legs, self.q_def, self.end(0.3), 0, 100, 0.06, 50.0)
+    n_rise = round(0.3 / plant_feet.RISE_SPEED * 50)
+    self.assertEqual(len(blend["q"]), 100 + round(plant_feet.RISE_PAUSE * 50) + n_rise)
+    self.assertEqual(len(contact), len(blend["q"]))
+    lifted = ~contact.all(1)
+    self.assertTrue(lifted.any())
+    self.assertLess(np.abs(blend["pelvis_p"][lifted, 2] - self.height).max(), 1e-6)
+    self.assertTrue(contact[-n_rise:].all())
+    self.assertTrue((np.diff(blend["pelvis_p"][-n_rise:, 2]) < 0).all())
+    self.assertAlmostEqual(notes["rise_m"], 0.3)
+
+  def test_a_standing_end_keeps_its_one_step_blend(self):
+    _, blend, contact, notes = plant_feet.blend_targets(self.legs, self.q_def, self.end(0.02), 0, 100, 0.06, 50.0)
+    self.assertEqual(len(blend["q"]), 100)
+    self.assertNotIn("rise_m", notes)
+
+
 class ArmFlip(unittest.TestCase):
   def test_a_branch_change_becomes_a_slower_swing(self):
     fps, n = 30.0, 120

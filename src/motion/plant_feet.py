@@ -11,13 +11,15 @@ and slowly twist. This tool
   * carries each step from one plant to the next along the original swing, offset smoothly, and lifts it so
     the lowest sole point clears --clearance at mid-swing;
   * shifts the pelvis sideways, smoothly, so the zero-moment point stays over the planted feet as far as the
-    motion allows (--balance 0 turns this off): a retargeted one-leg pose often stands beside its own foot;
+    motion allows (--balance 0 turns this off; --balance-only limits it to time spans): a retargeted one-leg pose
+    often stands beside its own foot;
   * re-solves the two legs, letting the pelvis move slightly (smoothed) where a leg cannot reach, and rise where a
     squat is deeper than the ankles allow a flat foot (G1 has no toe joint). All joints above the pelvis keep
     their original angles.
 The buffer is  stance hold -> blend in -> motion -> blend out -> stance hold  (mjlab KNEES_BENT_KEYFRAME, as
 clip_motion.py --buffer), but feet never slide: one foot of the stance is put exactly on its plant in the
-motion, and the other takes one real step while the pelvis shifts over the support foot.
+motion, and the other takes one real step while the pelvis shifts over the support foot. A motion that starts or
+ends in a squat gets the step at stance height and goes up or down on both feet (blend longer by that).
 
 Output fields match clip_motion.py --buffer, plus foot_contact (frames, left/right) with the planned support and
 source_time (s of the input motion per frame, which --max-turn stretches).
@@ -56,6 +58,9 @@ MAX_RAISE = 0.15  # m
 MARGIN, MARGIN_SQUAT = 0.015, 0.08  # m, how far inside the edge of the support the zero-moment point is kept
 LIMIT_MARGIN = 0.02  # rad kept from the joint limits
 KNEE_MIN = 0.15  # rad; near a straight knee small foot errors turn into large knee speeds
+# A blend to or from a pose this much lower than the stance (m) goes down on both feet at this mean speed (m/s), after
+# the step and a pause (s): no foot is lifted in a squat.
+RISE_MIN, RISE_SPEED, RISE_PAUSE = 0.08, 0.18, 0.4
 W_FOOT_POS, W_FOOT_ROT, W_FOOT_ROT_SWING = 100.0, 12.0, 4.0
 W_PELVIS_XY, W_PELVIS_Z, W_PELVIS_ROT, W_POSTURE = 6.0, 4.0, 6.0, 0.05
 
@@ -394,7 +399,8 @@ def projector(planes):
     """f(x): nearest point of each frame's convex polygon to x (T,2). Frames sharing a polygon go together."""
     groups = {}
     for t, p in enumerate(planes):
-        groups.setdefault(id(p), (p, []))[1].append(t)
+        if p is not None:  # None: no support constraint in this frame (outside --balance-only)
+            groups.setdefault(id(p), (p, []))[1].append(t)
 
     def f(x):
         y = x.copy()
@@ -431,7 +437,7 @@ def balance_shift(com, planes, fps, strength, rounds=150):
     z = zmp + to_zmp @ shift
 
     def outside(x):
-        return np.array([max(0.0, (p[0] @ x[t] - p[1]).max()) for t, p in enumerate(planes)])
+        return np.array([max(0.0, (p[0] @ x[t] - p[1]).max()) if p is not None else 0.0 for t, p in enumerate(planes)])
     return shift, outside(zmp), outside(z)
 
 
@@ -439,7 +445,38 @@ def balance_shift(com, planes, fps, strength, rounds=150):
 
 def blend_targets(legs, q_def, end, support, n_blend, clearance, fps):
     """Targets for stance -> motion frame `end` (dict: pelvis_p, pelvis_r, q, foot_p, foot_r, and velocities
-    v_pelvis, w_pelvis, v_q). The support foot keeps its plant from the motion; the other one steps."""
+    v_pelvis, w_pelvis, v_q). The support foot keeps its plant from the motion; the other one steps.
+    A motion frame over RISE_MIN below the stance (a squat) is reached in two parts, so that no foot is lifted in a
+    squat: the step, at stance height, onto the plants of `end`; a pause; then down to `end` on both feet at
+    RISE_SPEED. The blend is longer by the pause and the descent."""
+    stance, blend, contact, notes = step_blend(legs, q_def, end, support, n_blend, clearance, fps)
+    drop = float(stance["pelvis_p"][2] - end["pelvis_p"][2])
+    if drop < RISE_MIN:
+        return stance, blend, contact, notes
+    feet0 = np.mean(stance["foot_p"], 0)
+    up = dict(pelvis_p=np.mean(end["foot_p"], 0) + stance["pelvis_p"] - feet0, pelvis_r=stance["pelvis_r"], q=q_def,
+              foot_p=end["foot_p"], foot_r=end["foot_r"], v_pelvis=np.zeros(3), w_pelvis=np.zeros(3),
+              v_q=np.zeros_like(q_def))
+    stance, step, contact, notes = step_blend(legs, q_def, up, support, n_blend, clearance, fps)
+    n_pause, n_rise = round(RISE_PAUSE * fps), round(max(1.0, drop / RISE_SPEED) * fps)
+    k = np.arange(1, n_rise + 1)
+    s = smoothstep(k / (n_rise + 1))
+    run_up = 0.12 * (np.exp((k - (n_rise + 1)) / fps / 0.12) - 1)  # as in step_blend
+    r0, r1 = Rotation.from_matrix(up["pelvis_r"]), Rotation.from_matrix(end["pelvis_r"])
+    full = (r1 * r0.inv()).as_rotvec()
+    down = dict(pelvis_p=up["pelvis_p"] + s[:, None] * (end["pelvis_p"] + run_up[:, None] * end["v_pelvis"] - up["pelvis_p"]),
+                pelvis_r=(Rotation.from_rotvec((s * run_up)[:, None] * end["w_pelvis"])
+                          * Rotation.from_rotvec(s[:, None] * full) * r0).as_matrix(),
+                q=q_def + s[:, None] * (end["q"] + run_up[:, None] * end["v_q"] - q_def),
+                foot_p=np.repeat(end["foot_p"][None], n_rise, 0), foot_r=np.repeat(end["foot_r"][None], n_rise, 0))
+    blend = stack([step, repeat({k: v for k, v in up.items() if k in step}, n_pause), down])
+    contact = np.concatenate([contact, np.ones((n_pause + n_rise, 2), bool)])
+    notes.update(rise_m=drop, rise_s=n_rise / fps)
+    return stance, blend, contact, notes
+
+
+def step_blend(legs, q_def, end, support, n_blend, clearance, fps):
+    """blend_targets with one step, whatever the height of `end`."""
     yaw = heading(Rotation.from_matrix(end["foot_r"][support]))
     legs.set(np.zeros(3), [1.0, 0, 0, 0], q_def)
     legs.fk()
@@ -531,6 +568,9 @@ def main():
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--clearance", type=float, default=0.06, help="lowest-sole height at mid-swing (m)")
     p.add_argument("--balance", type=float, default=3.0, help="weight of keeping the zero-moment point supported")
+    p.add_argument("--balance-only", nargs="*", default=[], metavar="FROM-TO",
+                   help="keep the zero-moment point supported only in these spans (s of the input motion), e.g. a long "
+                        "one-leg pose; elsewhere the pelvis is left where it is. Default: everywhere")
     p.add_argument("--squat", nargs="*", default=[], metavar="FROM-TO:HEIGHT",
                    help="spans (s of the input motion) of sitting to turn into a squat: both feet stay planted where "
                         "they are in the squat, the body stays well over them and the pelvis no lower than HEIGHT (m). "
@@ -615,6 +655,7 @@ def main():
         sup_out = int(np.argmax([np.argmax(air[::-1, j]) if air[:, j].any() else n for j in range(2)]))
         st_in, bl_in, c_in, notes["blend_in"] = blend_targets(legs, q_def, ends["in"], sup_in, n_bi, args.clearance, fps)
         st_out, bl_out, c_out, notes["blend_out"] = blend_targets(legs, q_def, ends["out"], sup_out, n_bo, args.clearance, fps)
+        n_bi, n_bo = len(bl_in["q"]), len(bl_out["q"])  # longer than asked where a blend rises from a squat
         motion = stack([repeat(st_in, n_in), bl_in, motion, {k: v[::-1] for k, v in bl_out.items()}, repeat(st_out, n_out)])
         contact = np.concatenate([np.ones((n_in, 2), bool), c_in, contact, c_out[::-1], np.ones((n_out, 2), bool)])
         layout = np.array([n_in, n_bi, n, n_bo, n_out])
@@ -662,6 +703,12 @@ def main():
 
     if args.balance > 0:
         planes = support_planes(legs, motion["foot_p"], motion["foot_r"], contact, margin)
+        if args.balance_only:
+            active = np.zeros(total, bool)
+            for spec in args.balance_only:
+                a, b = np.searchsorted(clock, [float(x) for x in spec.split("-")])
+                active[a:b] = True
+            planes = [p if on else None for p, on in zip(planes, active)]
         for k in range(3):
             qpos = sweep(motion["pelvis_p"] + dp, pelvis_r, False)
             com = np.zeros((total, 3))
@@ -731,7 +778,8 @@ def main():
     print(f"leg joints changed by mean {dl.mean():.1f} deg, max {dl.max():.1f}; upper-body joints by "
           f"{np.degrees(np.abs(J[body][:, 12:] - q[:, 12:])).max():.4f}")
     for k, v in notes.items():
-        print(f"{k}: {v['support']} foot stays, the other steps {100 * v['step_m']:.0f} cm")
+        rise = f", on both feet {100 * v['rise_m']:.0f} cm {'down' if k == 'blend_in' else 'up'} in {v['rise_s']:.1f} s" if "rise_m" in v else ""
+        print(f"{k}: {v['support']} foot stays, the other steps {100 * v['step_m']:.0f} cm{rise}")
 
     z.update({k: v.astype(np.float32) for k, v in out.items()})
     z["foot_contact"] = contact

@@ -138,3 +138,13 @@ versions:
     seconds: 25.58
     lead_s: 3.5
     sha256: 15216432eefde57ef5668935f6b2bcc29049358b8af778f6e9c0ffc5012c22bd
+  ready-v4:
+    file: versions/ready-v4.npz
+    note: v3 加踢腿段平衡：8.1–10.8 秒把身体平移到支撑脚上方（真机踢腿时支撑踝顶限位）
+    made_by: plant_feet --balance 3 --balance-only 8.1-10.8 --squat 16.3-17.58:0.37
+    offset_s: 0.0
+    from: clear-v3
+    frames: 1279
+    seconds: 25.58
+    lead_s: 3.5
+    sha256: 967e700dad61987ecc6ff610011cf6474ce2ab400170b2e46b90935ad24f7ce4

@@ -100,6 +100,8 @@ def prepare(args) -> None:
         options["balance"] = args.balance
     if args.squat is not None:
         options["squat"] = args.squat
+    if args.balance_only is not None:
+        options["balance_only"] = args.balance_only
     if args.max_turn is not None:
         options["max_turn"] = args.max_turn
     tail = args.suffix or ""
@@ -147,7 +149,8 @@ def prepare(args) -> None:
                                **{"from": made("retarget")}, **frames(files[step]))
         elif step == "ready":
             before = made("clear") if resource.is_video else resource.version("raw" if "raw" in resource.versions else None)
-            how = ["--balance", options["balance"], *(["--squat", *options["squat"]] if options.get("squat") else []),
+            how = ["--balance", options["balance"], *(["--balance-only", *options["balance_only"]] if options.get("balance_only") else []),
+                   *(["--squat", *options["squat"]] if options.get("squat") else []),
                    *(["--max-turn", options["max_turn"]] if options.get("max_turn") else [])]
             planted = work / "planted.npz" if resource.is_video else files["ready"]
             run("sim", "motion.plant_feet", [resource.path(before), *how, "--out", planted])

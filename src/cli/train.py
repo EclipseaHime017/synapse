@@ -94,6 +94,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--squat", nargs="*", metavar="起-止:骨盆高", help="把坐下的时段改成能自己站稳的下蹲，例如 33.3-36.0:0.58（秒、米）；存进素材配置")
     p.add_argument("--max-turn", type=float, metavar="度/秒", help="转身超过这个速度时自动放慢（默认不限；0 取消）；存进素材配置")
     p.add_argument("--balance", type=float, help="落脚点修正里平衡项的权重（默认 3；动作很剧烈、脚被带歪时用 0）")
+    p.add_argument("--balance-only", nargs="*", metavar="起-止", help="平衡项只在这些时段起作用（秒），例如长时间的单腿支撑；存进素材配置")
     p.add_argument("--suffix", help="给这一套新版本的名字加后缀，例如 -2，不覆盖已有版本")
 
     p = add("preview", resources.preview, "渲染动作本身（不经过策略）；给多个版本就并排对比")
