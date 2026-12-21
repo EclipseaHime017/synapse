@@ -35,9 +35,10 @@
 
 有危险随时按遥控器 SELECT（主页 `d`）或 Ctrl+C 阻尼。加载时打印 `WARNING clip … IK branch jump` 的策略不要上机。
 
-**音频**：把文件放到 `resources/<素材>/audio.wav`（也可以是 mp3 等，需要 ffmpeg），在策略的 `policy.yaml` 里写 `sound: true`，运行时就会和动作同步播放。
+**音频**：把文件放到 `resources/<素材>/audio.wav`（也可以是 mp3 等，需要 ffmpeg），在策略的 `policy.yaml` 里写 `sound: true`，运行时由机器人自己的扬声器和动作同步播放（经 G1 的语音服务）。接机器人的电脑不出声，`--fake` 没有声音。
 - 音乐默认从舞蹈开始时响起，前面的站立过渡不出声。要提前或推后，在 `resource.yaml` 里写 `audio: {file: audio.wav, start_s: 0.2}`，单位秒，正数推后；音频文件本身已包含 3.5 秒站立过渡的写 `start_s: -3.5`。
-- 找不到文件、没有播放器或播放出错时只打印提示，策略照常运行。
+- 音量、延迟在 `configs/deploy.yaml` 的 `sound` 段：`volume` 为 0–100；声音比动作晚就调大 `latency_s`。
+- 找不到文件、机器人语音服务不响应或播放出错时只打印提示，策略照常运行。
 
 ## 训练
 

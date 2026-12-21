@@ -7,7 +7,9 @@ from __future__ import annotations
 
 import argparse
 import os
+import sys
 import tempfile
+import threading
 import time
 import unittest
 import wave
@@ -19,7 +21,7 @@ import numpy as np
 import library as lib
 from cli import policies, resources, robot_test, run, train
 from cli.common import COMMANDS, pad, width
-from deploy import sound
+from deploy import sound, speaker
 from library import LibraryError
 
 IP = """1: lo    inet 127.0.0.1/8 scope host lo
@@ -156,28 +158,34 @@ class SoundSettingTest(LibraryCase):
     self.assertEqual(self.ask()[0], f"{self.folder / 'audio.wav'}@0.000")
 
 
+STAND_IN_SPEAKER = """
+import sys
+log = open(sys.argv[1], "a")
+print("sound: robot speaker ready", flush=True)
+for line in sys.stdin:
+    log.write(line); log.flush()
+    if line.startswith("play"): print("sound: start (robot speaker)", flush=True)
+    if line.strip() == "stop": print("sound: stop", flush=True)
+    if line.strip() == "quit": break
+"""
+
+
 class SoundTest(unittest.TestCase):
-  """With a stand-in player."""
+  """With a stand-in for the robot speaker process (deploy.speaker)."""
 
   def setUp(self):
     tmp = tempfile.TemporaryDirectory()
     self.addCleanup(tmp.cleanup)
     self.dir = Path(tmp.name)
     self.audio = self.dir / "music.wav"
-    write_wav(self.audio)
+    write_wav(self.audio, rate=sound.RATE)
     self.said = []
 
-  def player(self, script):
-    bin_dir = self.dir / "bin"
-    bin_dir.mkdir()
-    (bin_dir / "aplay").write_text("#!/bin/sh\n" + script)
-    (bin_dir / "aplay").chmod(0o755)
-    patch = mock.patch.dict(os.environ, {"PATH": f"{bin_dir}:/usr/bin:/bin"})
-    patch.start()
-    self.addCleanup(patch.stop)
+  def speaker(self, script=STAND_IN_SPEAKER):
+    return [sys.executable, "-c", script, str(self.dir / "lines")]
 
-  def prepare(self, requests, seconds=4.0):
-    return sound.prepare(requests, {i: seconds for i in range(3)}, str(self.dir), self.said.append)
+  def prepare(self, requests, command, seconds=4.0, latency=0.0):
+    return sound.prepare(requests, {i: seconds for i in range(3)}, str(self.dir), self.said.append, command, latency)
 
   def wait(self, player, text):
     for _ in range(100):
@@ -190,44 +198,131 @@ class SoundTest(unittest.TestCase):
     whole, out = read_wav(self.audio), self.dir / "out.wav"
     sound.cut(str(self.audio), str(out), -0.5, 2.0)  # silence first, then cut at the clip's end
     got = read_wav(out)
-    self.assertEqual(len(got), 16000)
-    self.assertFalse(got[:4000].any())
-    np.testing.assert_array_equal(got[4000:], whole[:12000])
+    self.assertEqual(len(got), 32000)
+    self.assertFalse(got[:8000].any())
+    np.testing.assert_array_equal(got[8000:], whole[:24000])
     sound.cut(str(self.audio), str(out), 0.5, 1.0)  # a clip from the middle of the dance
-    np.testing.assert_array_equal(read_wav(out), whole[4000:12000])
+    np.testing.assert_array_equal(read_wav(out), whole[8000:24000])
     sound.cut(str(self.audio), str(out), -9.0, 2.0)  # the music begins after the clip
     self.assertFalse(read_wav(out).any())
     with self.assertRaises(RuntimeError):
       sound.cut(str(self.audio), str(out), 5.0, 1.0)
 
+  def test_cut_converts_to_the_robot_speaker_format(self):
+    stereo, out = self.dir / "cd.wav", self.dir / "out.wav"
+    t = np.arange(48000) / 48000.0
+    tone = (0.5 * 32767 * np.sin(2 * np.pi * 440 * t)).astype("<i2")
+    with wave.open(str(stereo), "wb") as f:
+      f.setnchannels(2)
+      f.setsampwidth(2)
+      f.setframerate(48000)
+      f.writeframes(np.stack([tone, tone], axis=1).tobytes())
+    sound.cut(str(stereo), str(out), 0.0, 1.0)
+    with wave.open(str(out), "rb") as f:
+      self.assertEqual((f.getframerate(), f.getnchannels(), f.getsampwidth()), (16000, 1, 2))
+    got = read_wav(out).astype(float)
+    self.assertEqual(len(got), 16000)
+    self.assertEqual(int(np.abs(np.fft.rfft(got)).argmax()), 440)  # 1 s: bin = Hz, the pitch is kept
+    self.assertAlmostEqual(np.abs(got).max() / 32767, 0.5, delta=0.02)
+
   def test_plays_while_tracking_only(self):
-    self.player(f'echo "$2" >> {self.dir}/played; exec sleep 30\n')
-    player = self.prepare({1: f"{self.audio}@-0.5"})
+    player = self.prepare({1: f"{self.audio}@-0.5"}, self.speaker(), latency=0.25)
+    self.wait(player, "robot speaker ready")
     player.follow(1, False)
     player.follow(1, True)
     self.wait(player, "sound: start")
     for _ in range(5):
       player.follow(1, True)
-    time.sleep(0.2)
     player.follow(1, False)
     self.wait(player, "sound: stop")
     player.follow(0, True)  # a clip without music
     player.close()
-    self.assertEqual((self.dir / "played").read_text().split(), [str(self.dir / "clip1.wav")])
+    lines = (self.dir / "lines").read_text().splitlines()
+    self.assertEqual(lines, [f"play 0.250 {self.dir / 'clip1.wav'}", "stop", "quit"])
 
   def test_failures_are_messages(self):
-    self.player("echo 'no sound card' >&2; exit 1\n")
+    broken = self.speaker("import sys; print('sound: robot speaker not available: no DDS', flush=True); sys.exit(1)")
     bad = self.dir / "bad.mp3"
     bad.write_bytes(b"not music")
-    player = self.prepare({0: f"{bad}@0", 1: f"{self.dir}/missing.wav@0", 2: f"{self.audio}@0"})
+    player = self.prepare({0: f"{bad}@0", 1: f"{self.dir}/missing.wav@0", 2: f"{self.audio}@0"}, broken)
     self.assertEqual(len([t for t in self.said if "sound off" in t]), 2)
-    player.follow(2, True)
-    self.wait(player, "no sound card")
+    self.wait(player, "not available")
+    self.wait(player, "process ended")
+    player.follow(2, True)  # nobody listens any more: nothing happens
     player.close()
-    self.assertIsNone(self.prepare({0: f"{bad}@0"}))
-    self.assertIsNone(self.prepare({}))
-    with mock.patch.object(sound.shutil, "which", return_value=None):
-      self.assertIsNone(self.prepare({2: f"{self.audio}@0"}))
+    self.assertIsNone(self.prepare({0: f"{bad}@0"}, broken))
+    self.assertIsNone(self.prepare({}, broken))
+    self.assertIsNone(self.prepare({2: f"{self.audio}@0"}, None))  # --fake: no robot, no speaker
+    self.assertTrue(any("there is no robot" in t for t in self.said))
+
+
+class FakeVoice:
+  """Stands in for unitree_sdk2py's AudioClient."""
+
+  def __init__(self, clock=None, code=0):
+    self.clock, self.code = clock, code
+    self.sent, self.stops = [], []
+
+  def PlayStream(self, app, stream_id, pcm):
+    self.sent.append((self.clock[0] if self.clock else 0.0, app, stream_id, bytes(pcm)))
+    return self.code, None
+
+  def PlayStop(self, app):
+    self.stops.append(app)
+    return 0
+
+
+class SpeakerTest(unittest.TestCase):
+  """deploy.speaker sends the music to the robot a little ahead of time, never far ahead."""
+
+  def stream(self, pcm, client, clock, stop=None, stop_after=None):
+    stop = stop or threading.Event()
+
+    def wait(seconds):
+      clock[0] += seconds
+      if stop_after is not None and len(client.sent) >= stop_after:
+        stop.set()
+      return stop.is_set()
+
+    return speaker.stream(client, pcm, "app", "id", stop, now=lambda: clock[0], wait=wait)
+
+  def test_paced_a_little_ahead_of_the_music(self):
+    clock = [0.0]
+    client = FakeVoice(clock)
+    pcm = bytes(range(256)) * 250  # 64000 bytes: 2 s
+    self.assertEqual(self.stream(pcm, client, clock), "end")
+    self.assertEqual(b"".join(c[3] for c in client.sent), pcm)
+    sent_s = np.cumsum([len(c[3]) for c in client.sent]) / speaker.BYTES_PER_S
+    lead = sent_s - np.array([c[0] for c in client.sent])
+    self.assertLessEqual(lead.max(), speaker.LEAD_S + 1e-9)
+    self.assertEqual(len(client.sent), 4)
+
+  def test_stop_and_refusal(self):
+    clock = [0.0]
+    client = FakeVoice(clock)
+    self.assertEqual(self.stream(bytes(320000), client, clock, stop_after=3), "stopped")
+    self.assertEqual(len(client.sent), 3)
+    refused = FakeVoice([0.0], code=3104)
+    self.assertIn("3104", self.stream(bytes(64000), refused, [0.0]))
+    self.assertEqual(len(refused.sent), 1)
+
+  def test_play_and_stop_on_the_robot(self):
+    folder = Path(tempfile.mkdtemp())
+    self.addCleanup(lambda: [p.unlink() for p in folder.iterdir()] and folder.rmdir())
+    good, wrong = folder / "good.wav", folder / "wrong.wav"
+    write_wav(good, seconds=3.0, rate=16000)
+    write_wav(wrong, seconds=1.0, rate=8000)
+    client, said = FakeVoice(), []
+    with mock.patch.object(speaker, "say", said.append):
+      player = speaker.Speaker(client, "synapse")
+      player.play(0.5, str(wrong))
+      player.play(0.5, str(good))
+      time.sleep(0.1)
+      player.halt()
+    self.assertTrue(any("cannot read" in t for t in said))
+    self.assertEqual(said[-2:], ["sound: start (robot speaker)", "sound: stop"])
+    self.assertEqual(client.stops, ["synapse"])
+    self.assertEqual(client.sent[0][3], read_wav(good)[8000:16000].tobytes())  # 0.5 s skipped for the latency
 
 
 class NetworkTest(unittest.TestCase):

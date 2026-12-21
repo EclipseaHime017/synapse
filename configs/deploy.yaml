@@ -92,6 +92,11 @@ joint_limits:
   right_wrist_pitch_joint: [-1.6144, 1.6144]
   right_wrist_yaw_joint: [-1.6144, 1.6144]
 
+sound:                   # music of policies with sound: true, on the robot's own speaker (G1 voice service)
+  app_name: synapse      # owner name of the stream (PlayStream / PlayStop)
+  volume: null           # robot speaker volume 0-100 set at start; null: leave it as it is
+  latency_s: 0.0         # the speaker's delay: the music starts this far into the file. Music behind the dance: raise it
+
 buttons:                 # controller event: remote button
   stand_up: start
   play: A

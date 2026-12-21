@@ -49,6 +49,18 @@ def safety(cfg) -> SafetyConfig:
   return _dataclass_from(SafetyConfig, cfg["safety"])
 
 
+SOUND = {"app_name": "synapse", "volume": None, "latency_s": 0.0}
+
+
+def sound(cfg) -> Dict[str, Any]:
+  """The robot speaker settings (section 'sound', optional): app_name, volume (0-100 or None), latency_s."""
+  values = dict(cfg.get("sound") or {})
+  unknown = set(values) - set(SOUND)
+  if unknown:
+    raise ValueError(f"unknown sound keys: {sorted(unknown)}")
+  return {**SOUND, **values}
+
+
 def stand_gains(cfg, joint_names: List[str]):
   groups = cfg["joint_groups"]
   kp = per_joint(cfg["stand_gains"]["kp"], joint_names, groups)

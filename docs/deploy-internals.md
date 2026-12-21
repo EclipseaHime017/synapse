@@ -19,7 +19,8 @@
 | `robot_io.py` | DDS 收发（CRC、mode_pr=PR、mode_machine 回填）。发指令前先听 1 s `rt/lowcmd`，有别人在发就不启动；MotionSwitcher 的模式名只作参考，因为调试模式下它仍报 `ai`。另有 `FakeG1Interface` 供测试使用 |
 | `configs/deploy.yaml` | 时序、站立增益、安全阈值、关节限位、按键映射 |
 | `run.py` | 主循环；`--menu` 为主页，`--auto` 为无人值守流程（站起 → 跑一遍 → 回站立并保持；不给 `--clip` 时只站立），`--listen-only` 只收不发，按键只打印不执行 |
-| `sound.py` | 音频：启动前剪成和动作逐帧对齐的 WAV，在单独的线程里用系统播放器播放；任何失败只打印提示 |
+| `sound.py` | 音频：启动前剪成和动作逐帧对齐的 WAV（16 kHz 单声道），交给扬声器进程；任何失败只打印提示 |
+| `speaker.py` | 扬声器进程：单独的进程，通过 DDS 调 G1 语音服务的 `PlayStream`，每段 0.5 s、最多提前 1 s 发送，停止时调 `PlayStop`。不碰电机，也不占控制循环 |
 | `setup/deploy.sh` | 重建 `envs/deploy` 环境 |
 | `../cli/run.py` | `./run.sh`：不写策略进主页；写了就无人值守跑一遍。找音频、检查环境和网口，然后启动 `run.py` |
 | `../cli/robot_test.py` | `./test.sh link / buttons / stand`：同样的环境和网口检查，然后以 `--listen-only` 或不带舞蹈的 `--auto` 启动 `run.py` |

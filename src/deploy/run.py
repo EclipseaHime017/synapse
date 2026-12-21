@@ -6,7 +6,8 @@ By hand, on the PC cabled to the robot:
   envs/deploy/bin/python -m deploy.run --net enp3s0 --clip reze/stable=policies/reze/stable/checkpoint-009001
 
   --clip NAME=DIR a checkpoint folder with policy_motion.onnx; give it several times to switch with up/down
-  --sound NAME=FILE@SECONDS  music for that clip; SECONDS is the time in the file at the clip's first frame
+  --sound NAME=FILE@SECONDS  music for that clip, played on the robot's own speaker (configs: sound);
+                  SECONDS is the time in the file at the clip's first frame
 
   --listen-only   receive lowstate, publish nothing (./test.sh link / buttons): prints each remote
                   button press and its event without acting on it, and the link summary at exit
@@ -48,7 +49,7 @@ from deploy.recorder import Recorder
 from deploy.remote import ButtonEdges, set_button
 from deploy.robot_io import FakeG1Interface, G1Interface, JointCommand
 from deploy.safety import SafetyMonitor, tilt_deg
-from deploy.sound import Sound, cut_clip, player_command
+from deploy.sound import Sound, cut_clip, speaker_command
 from deploy.sound import prepare as prepare_sound
 from deploy.state_machine import AutoRun, Clip, Controller, Mode, motion_span
 
@@ -251,6 +252,9 @@ def run(p, args, cfg, threads: int, menu, say, sound_dir: str) -> int:
         + (f"the stand policy {ctrl.stander.name} keeps the robot standing " + " and ".join(ends) + " it"
            if ends else "PD stance around it (does not balance)"))
 
+  net = "" if args.fake else (args.net or cfg["robot"]["net"])
+  if not args.fake and not net:
+    p.error("--net is required (interface cabled to the robot)")
   sound = None
   try:
     by_name = {c.name: i for i, c in enumerate(clips)}
@@ -259,9 +263,11 @@ def run(p, args, cfg, threads: int, menu, say, sound_dir: str) -> int:
       if name in by_name:
         i = by_name[name]
         requests[i], durations[i] = played(rest, clips[i].policy, ctrl.spans[i])
-    sound = prepare_sound(requests, durations, sound_dir, say)
-    if sound is None and menu is not None and player_command() is not None:
-      sound = Sound({}, player_command())  # clips loaded from the menu may bring music
+    music = config_mod.sound(cfg)
+    speaker = None if args.fake or args.listen_only else speaker_command(net, int(cfg["robot"]["domain_id"]), music["app_name"], music["volume"])
+    sound = prepare_sound(requests, durations, sound_dir, say, speaker, music["latency_s"])
+    if sound is None and menu is not None and speaker is not None:
+      sound = Sound({}, speaker, music["latency_s"])  # clips loaded from the menu may bring music
   except Exception as error:  # the policy runs with or without music
     say(f"sound off: {error}")
   for i in range(len(clips)):
@@ -274,9 +280,6 @@ def run(p, args, cfg, threads: int, menu, say, sound_dir: str) -> int:
   if args.fake:
     io = FakeG1Interface(len(names), q0=np.clip(np.zeros(len(names)), q_low, q_high), limits=(q_low, q_high))
   else:
-    net = args.net or cfg["robot"]["net"]
-    if not net:
-      p.error("--net is required (interface cabled to the robot)")
     io = G1Interface(
       net, motor_indices(names), int(cfg["robot"]["domain_id"]),
       "skip" if args.listen_only else cfg["robot"]["motion_mode"],
@@ -287,6 +290,8 @@ def run(p, args, cfg, threads: int, menu, say, sound_dir: str) -> int:
   except RuntimeError as error:  # someone else commands the motors; nothing of ours was sent
     if menu is not None:
       menu.stop()
+    if sound is not None:
+      sound.close()
     print(f"[deploy] not started: {error}", file=sys.stderr)
     return 2
 
@@ -301,6 +306,8 @@ def run(p, args, cfg, threads: int, menu, say, sound_dir: str) -> int:
       say("no rt/lowstate within 5 s - check --net and the cable")
       if menu is not None:
         menu.stop()
+      if sound is not None:
+        sound.close()
       print("[deploy] no rt/lowstate within 5 s - check --net and the cable", file=sys.stderr)
       return 2
     time.sleep(0.01)
