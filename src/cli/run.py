@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import List
 
 from cli.common import ask, env_on, list_policies, say
-from library import ROOT, Checkpoint, LibraryError, Resource, checkpoint, policies, shown
+from library import ROOT, Checkpoint, LibraryError, checkpoint, policies, shown
 
 ROBOT_IP = "192.168.123.161"  # G1 motion-control board, only pinged
 PC2_IP = "192.168.123.164"  # the G1's onboard computer
@@ -88,6 +88,8 @@ def check_machine(real: bool) -> None:
 
 def choose(args) -> List[Checkpoint]:
     specs = list(args.policy) + list(args.ckpt or [])
+    if not specs and args.listen is None:
+        return []  # the home menu picks them
     if not specs:
         ready = [p for p in policies() if any((c / "policy_motion.onnx").is_file() for c in p.checkpoints.values())]
         picked = ask("运行哪个策略", [f"{p.spec:24s} {p.data.get('note', '')}" for p in ready])
@@ -102,7 +104,7 @@ def sound_of(c: Checkpoint) -> str:
     if c.policy is None or c.policy.data.get("sound") is not True:
         return ""
     try:
-        path, seconds = Resource(c.policy.resource).audio(c.policy.data.get("motion", ""))
+        path, seconds = c.policy.music()
         say(f"{c.label} 的音频：{shown(path)}")
         return f"{path}@{seconds:.3f}"
     except Exception as error:  # whatever is wrong with the music, the policy has to run
@@ -112,6 +114,11 @@ def sound_of(c: Checkpoint) -> str:
 
 def run(args) -> None:
     chosen = choose(args)
+    menu = args.menu or not chosen
+    if menu and (args.manual or args.listen is not None):
+        raise LibraryError("主页不能和 --manual、--listen 一起用")
+    if menu and not sys.stdin.isatty():
+        raise LibraryError("主页要在终端里运行；无人值守用 ./run.sh <策略>")
     for c in chosen:
         c.onnx  # raises when the folder cannot be deployed
         say(f"策略 {c.label}" + (f"：{c.policy.data['note']}" if c.policy and c.policy.data.get("note") else ""))
@@ -129,11 +136,18 @@ def run(args) -> None:
     if args.listen is not None:
         argv += ["--listen-only", "--max-seconds", str(args.listen)]
         say(f"只接收状态 {args.listen:g} 秒，不发任何指令")
+    elif menu:
+        argv += ["--menu"]
+        say("主页：l 选项目和策略加载，s 站起，a 开始跳；跳完由站立策略站着，回到主页接着选。遥控器照常可用")
     elif args.manual:
-        say("手动模式：START 站起，A 开始，B 中途放弃，上/下 切换策略，SELECT 阻尼")
+        say("手动模式：START 站起（站稳后站立策略接管平衡），A 开始，B 回到不平衡的 PD 站立，上/下 切换策略，SELECT 阻尼")
     else:
         argv += ["--auto"]
-        say("自动流程：3 s 后站起 → 站稳 2 s → 跑完整个动作 → 回到站立并保持")
+        say("自动流程：3 s 后站起 → 站立策略接管，站 5 s → 跳完整个动作 → 交回站立策略继续站着")
+    if args.stand_policy:
+        argv += ["--stand-policy", args.stand_policy]
+        if args.stand_policy == "none":
+            say("注意：没有站立策略，只用 PD 站立，不平衡，要一直扶着或吊着；动作整段播放")
     if args.max_seconds and args.listen is None:
         argv += ["--max-seconds", str(args.max_seconds)]
     if args.first_frame:
@@ -154,22 +168,27 @@ def run(args) -> None:
 
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="./run.sh", formatter_class=argparse.RawDescriptionHelpFormatter, description="""\
-在 G1 上运行策略：站起 → 跑完整个动作 → 回到站立并保持；Ctrl+C 阻尼退出。上机步骤见 docs/deploy.md
+在 G1 上运行策略。站立由一个统一的站立策略负责（configs/deploy.yaml 的 control.stand_policy），
+动作前后直接交接；Ctrl+C 阻尼退出。上机步骤见 docs/deploy.md
 
+  ./run.sh                          主页：选项目和策略、加载、跳，跳完回到主页接着选
   ./run.sh list                     有哪些策略
-  ./run.sh reze/stable              运行这个策略；只写 reze 用默认策略；什么都不写会列出来让你选
+  ./run.sh reze/stable              无人值守：站起 → 跳一遍 → 站着；只写 reze 用默认策略
+  ./run.sh chika/part1-lift --menu  主页，先加载这些策略
   ./run.sh --ckpt 路径/xxx.onnx     运行任意位置的检查点
-  ./run.sh reze/stable --fake       没有机器人，在桌面上演练""")
-    p.add_argument("policy", nargs="*", help="素材/策略；写多个时用 --manual，遥控器上/下键切换")
+  ./run.sh --fake                   没有机器人，在桌面上演练（可以和上面任意一种一起用）""")
+    p.add_argument("policy", nargs="*", help="素材/策略；写多个时遥控器上/下键切换")
     p.add_argument("--ckpt", action="append", metavar="路径", help="检查点目录，或其中的 .onnx / .pt 文件")
     p.add_argument("--iter", type=int, metavar="N", help="用第 N 次迭代的检查点（默认最后一个）")
     p.add_argument("--net", help="接机器人的网口（默认自动找带 192.168.123.x 地址的那个）")
     mode = p.add_mutually_exclusive_group()
     mode.add_argument("--manual", action="store_true", help="用遥控器一步一步控制")
     mode.add_argument("--listen", type=float, nargs="?", const=10.0, metavar="秒", help="只收状态、不发指令，检查链路（默认 10 秒）")
-    mode.add_argument("--fake", action="store_true", help="没有机器人，在桌面上演练自动流程")
+    mode.add_argument("--fake", action="store_true", help="没有机器人，在桌面上演练")
     p.add_argument("--max-seconds", type=float, default=0.0, metavar="秒", help="最多运行这么久")
     p.add_argument("--first-frame", action="store_true", help="动作不从站姿开始时，先插值到第一帧（只能在吊架上用）")
+    p.add_argument("--menu", action="store_true", help="进入主页（不写策略时默认就是）")
+    p.add_argument("--stand-policy", metavar="素材/策略", help="这次用的站立策略（默认见 configs/deploy.yaml；none 表示只用 PD 站立，不平衡，要扶）")
     return p
 
 

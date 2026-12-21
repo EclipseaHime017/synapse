@@ -28,6 +28,8 @@ EXPECTED_OBSERVATIONS = [
   "command",
   "motion_anchor_ori_b",
 ]
+STAND_OBSERVATIONS = EXPECTED_OBSERVATIONS[:5]  # the PPO stand policy sees the proprio history only
+STAND_ONNX = "policy_stand.onnx"
 DEFAULT_GOAL_NUM_FRAMES = 10  # supermimic.representations.NUM_GOAL_FRAMES
 DEFAULT_GOAL_FRAME_STRIDE = 5  # supermimic.representations.GOAL_FRAME_STRIDE
 DEFAULT_CONTROL_DT = 0.02
@@ -123,6 +125,8 @@ def parse_spec(meta: Dict[str, str], training_config: Optional[dict]) -> PolicyS
 class OnnxMotionPolicy:
   """One trained clip: its policy graph, contract and reference tables."""
 
+  kind = "motion"
+
   def __init__(self, onnx_path: str, threads: int = 2, cache_reference: bool = True):
     import onnxruntime as ort
 
@@ -196,3 +200,70 @@ class OnnxMotionPolicy:
 
   def q_target(self, action: np.ndarray) -> np.ndarray:
     return self.spec.default_q + action * self.spec.action_scale
+
+
+class OnnxStandPolicy:
+  """PPO stand policy (src/train/stand.py): proprio history -> action. No reference and no clock.
+
+  Its actor input is the dance policies' proprio history (same terms, same 10 frames, term-major), so
+  control passes between them without touching the history."""
+
+  kind = "stand"
+  reference = None
+
+  def __init__(self, onnx_path: str, threads: int = 2):
+    import onnxruntime as ort
+
+    self.path = os.path.abspath(onnx_path)
+    options = ort.SessionOptions()
+    options.intra_op_num_threads = threads
+    options.inter_op_num_threads = 1
+    self.session = ort.InferenceSession(self.path, sess_options=options, providers=["CPUExecutionProvider"])
+    meta = self.session.get_modelmeta().custom_metadata_map
+    names = meta["observation_names"].split(",")
+    if names != STAND_OBSERVATIONS:
+      raise ValueError(f"not a stand policy: actor observations {names}; expected {STAND_OBSERVATIONS}")
+    if "observation_history_lengths" not in meta:
+      raise ValueError("stand ONNX without observation_history_lengths: register it with ./train.sh stand --from")
+    hist = sorted({int(round(v)) for v in _floats(meta["observation_history_lengths"])})
+    if len(hist) != 1:
+      raise ValueError(f"unexpected observation_history_lengths {meta['observation_history_lengths']}")
+    joint_names = meta["joint_names"].split(",")
+    j = len(joint_names)
+    self.spec = PolicySpec(
+      joint_names=joint_names,
+      kp=_floats(meta["joint_stiffness"]),
+      kd=_floats(meta["joint_damping"]),
+      default_q=_floats(meta["default_joint_pos"]),
+      action_scale=_floats(meta["action_scale"]),
+      anchor_body="",
+      body_names=[],
+      history_length=hist[0],
+      term_widths=[3, 3, j, j, j],
+      goal_num_frames=0,
+      goal_frame_stride=1,
+      control_dt=float(meta.get("control_dt", DEFAULT_CONTROL_DT)),
+      num_frames=1,
+      obs_dim=hist[0] * (6 + 3 * j),
+      run_path=meta.get("run_path", ""),
+    )
+    for key in ("kp", "kd", "default_q", "action_scale"):
+      if getattr(self.spec, key).shape != (j,):
+        raise ValueError(f"metadata {key} has wrong length")
+    inputs = self.session.get_inputs()
+    if len(inputs) != 1 or inputs[0].shape[-1] != self.spec.obs_dim:
+      raise ValueError(f"ONNX inputs {[(i.name, i.shape) for i in inputs]} do not match obs width {self.spec.obs_dim}")
+    self._input = inputs[0].name
+    self._output = self.session.get_outputs()[0].name
+    self.onnx_sha256 = _sha256(self.path)
+
+  def act(self, obs: np.ndarray, time_step: int = 0) -> np.ndarray:
+    out = self.session.run([self._output], {self._input: obs.astype(np.float32).reshape(1, -1)})
+    return out[0][0].astype(np.float64)
+
+  def q_target(self, action: np.ndarray) -> np.ndarray:
+    return self.spec.default_q + action * self.spec.action_scale
+
+
+def is_stand(policy) -> bool:
+  return getattr(policy, "kind", "motion") == "stand"

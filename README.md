@@ -10,14 +10,15 @@
 ## 运行
 
 ```bash
+./run.sh                            # 主页（终端菜单）：选项目、选策略加载，站起、跳；跳完由站立策略站着，接着选下一个
 ./run.sh list                       # 有哪些策略（* 默认，♪ 播放音频）
-./run.sh reze/stable                # 站起 → 跑完 → 回到站立；只写 reze 用默认策略；不写名字会列出来选
+./run.sh reze/stable                # 无人值守：站起 → 跑完 → 回到站立；只写 reze 用默认策略
 ./run.sh --ckpt 路径/xxx.onnx       # 任意位置的检查点：.onnx、.pt 或整个目录
-./run.sh reze/stable --fake         # 没有机器人，桌面演练
+./run.sh --fake                     # 没有机器人，桌面演练（也可以加策略名）
 ./run.sh reze/stable <素材>/<策略> --manual   # 一次装两个，遥控器上/下键切换
 ```
 
-上机步骤见 [docs/deploy.md](docs/deploy.md)。
+站立、跳舞之间由站立策略 `policies/stand/` 保持平衡。它要和舞蹈策略一起复制到接机器人的电脑上，在训练机上用 `./train.sh stand` 训练（PPO，约 35 分钟）。上机步骤见 [docs/deploy.md](docs/deploy.md)。
 
 **音频**：把文件放到 `resources/<素材>/audio.wav`（也可以是 mp3 等，需要 ffmpeg），在策略的 `policy.yaml` 里写 `sound: true`，运行时就会和动作同步播放。
 - 音乐默认从舞蹈开始时响起，前面的站立过渡不出声。要提前或推后，在 `resource.yaml` 里写 `audio: {file: audio.wav, start_s: 0.2}`，单位秒，正数推后；音频文件本身已包含 3.5 秒站立过渡的写 `start_s: -3.5`。
@@ -40,6 +41,7 @@
 ./train.sh eval reze/stable reze/kick                                # 4 种工况 × 10 个种子，放在一张表里比
 ./train.sh play reze/kick --compare reze/stable --slow
 ./train.sh cut reze/ready 0 11 --name intro                          # 从完整版截一段，自动加站立
+./train.sh stand                                                     # 站立策略（PPO，约 35 分钟），登记为 stand/ppo
 ```
 
 已有重定向好的 G1 动作时，第 1 步用 `--motion x.npz`（50 Hz）或 `--motion x.csv --fps 30`。

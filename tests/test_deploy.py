@@ -49,10 +49,15 @@ def make_spec(num_frames: int = 60) -> PolicySpec:
   return spec
 
 
-def make_reference(num_frames: int, start_q=DEFAULT_Q, seed: int = 0) -> Reference:
+def make_reference(num_frames: int, start_q=DEFAULT_Q, seed: int = 0, still: int = 0) -> Reference:
+  """still > 0: the clip stands still in start_q for its first and last `still` frames, like a trained clip."""
   rng = np.random.default_rng(seed)
   jp = start_q[None] + 0.05 * np.sin(np.linspace(0, 3, num_frames))[:, None] * rng.standard_normal(J)[None]
   jp[0] = start_q
+  if still:
+    ramp = np.zeros(num_frames)
+    ramp[still:-still] = np.sin(np.linspace(0, np.pi, num_frames - 2 * still)) ** 2
+    jp = start_q[None] + 0.1 * ramp[:, None] * rng.standard_normal(J)[None]
   yaws = np.linspace(0.3, 0.6, num_frames)
   quat = np.stack([rot.from_yaw(a) for a in yaws])
   return Reference(joint_pos=jp, joint_vel=np.gradient(jp, 0.02, axis=0), anchor_quat=quat)
@@ -61,9 +66,9 @@ def make_reference(num_frames: int, start_q=DEFAULT_Q, seed: int = 0) -> Referen
 class StubPolicy:
   """Same interface as OnnxMotionPolicy; action = small deterministic function of obs."""
 
-  def __init__(self, num_frames: int = 60, start_q=DEFAULT_Q, nan_at: int = -1):
+  def __init__(self, num_frames: int = 60, start_q=DEFAULT_Q, nan_at: int = -1, still: int = 0, seed: int = 0):
     self.spec = make_spec(num_frames)
-    self.reference = make_reference(num_frames, start_q)
+    self.reference = make_reference(num_frames, start_q, seed=seed, still=still)
     self.nan_at = nan_at
     self.calls = []
 
@@ -79,6 +84,7 @@ class StubPolicy:
 
 
 def make_controller(policy=None, entry="default"):
+  """No stand policy: the PD-stance flow, whatever the clip."""
   policy = policy or StubPolicy()
   safety = SafetyMonitor(SafetyConfig(), np.full(J, -3.0), np.full(J, 3.0))
   clip = Clip(name="stub", policy=policy, entry=entry)
@@ -308,6 +314,352 @@ class RecoveryTest(unittest.TestCase):
     self._assert_refused(ctrl, io, "shutting down")
 
 
+def order(infos):
+  modes = [i.mode for i in infos]
+  return [m for k, m in enumerate(modes) if k == 0 or m != modes[k - 1]]
+
+
+def counting(policy, start=1):
+  """Make the policy's actions tell ticks apart (the stub's are zero on a still stance)."""
+  count, act = iter(range(start, 10**6)), policy.act
+  policy.act = lambda obs, t: act(obs, t) + 1e-3 * next(count)
+
+
+class StubStandPolicy:
+  """Same interface as OnnxStandPolicy: proprio history in, action out; no reference, no clock."""
+
+  kind = "stand"
+  reference = None
+
+  def __init__(self):
+    spec = make_spec(1)
+    spec.kp = np.full(J, 40.0)  # not the clips' 30: the gains switch at handover
+    spec.goal_num_frames, spec.num_frames, spec.obs_dim = 0, 1, 930
+    self.spec = spec
+    self.inputs = []
+
+  def act(self, obs, time_step=0):
+    assert obs.shape == (930,), obs.shape
+    self.inputs.append(obs.copy())
+    return np.full(J, 1e-4 * len(self.inputs))  # tells ticks apart
+
+  def q_target(self, action):
+    return self.spec.default_q + action * self.spec.action_scale
+
+
+def standing(clips, stand=None):
+  """Controller with the stand policy, stood up and handed to it."""
+  stand = stand or StubStandPolicy()
+  safety = SafetyMonitor(SafetyConfig(), np.full(J, -3.0), np.full(J, 3.0))
+  ctrl = Controller([Clip(name=f"c{i}", policy=p) for i, p in enumerate(clips)], np.full(J, 100.0), np.full(J, 3.0),
+                    safety, Timing(), stander=Clip(name="stand/ppo", policy=stand))
+  io = FakeG1Interface(J, q0=DEFAULT_Q)
+  infos = run(ctrl, io, 210, {0: ["stand_up"]})
+  return ctrl, io, stand, infos
+
+
+def actions(obs):
+  return obs[60 + 2 * 290 : 930].reshape(10, J)
+
+
+class StandPolicyTest(unittest.TestCase):
+  """The PPO stand policy (proprio history only) keeps the robot standing before, between and after clips."""
+
+  def test_stand_dance_stand(self):
+    a = StubPolicy(num_frames=200, still=60)
+    ctrl, io, stand, infos = standing([a])
+    self.assertEqual(order(infos), [Mode.STAND_UP, Mode.STAND, Mode.PRE_TRACK, Mode.BALANCE])
+    modes = [i.mode for i in infos]
+    self.assertEqual(modes.index(Mode.PRE_TRACK) - modes.index(Mode.STAND), 50)  # balance_delay_s 1.0
+    held = [i for i in infos if i.mode == Mode.BALANCE]
+    self.assertEqual(len(stand.inputs), len(held))
+    self.assertTrue(all(i.frame == -1 and i.obs.shape == (930,) for i in held))  # proprio history only
+    np.testing.assert_allclose(io.sent[-1].kp, stand.spec.kp)
+    self.assertEqual(a.calls, [])
+    first, last = ctrl.spans[0]
+    self.assertTrue(55 <= first < 75 and 125 < last <= 145)  # still lead / tail of 60 frames, minus the blend
+    before = ctrl._last_action.copy()
+    counting(a, start=500)
+    n0 = len(io.sent)
+    infos = run(ctrl, io, 260, {0: ["play"]})
+    self.assertEqual(order(infos), [Mode.TRACK, Mode.BALANCE])  # no PD in between
+    self.assertEqual(a.calls, list(range(first, last)))
+    k = [i.mode for i in infos].index(Mode.BALANCE)
+    np.testing.assert_allclose(io.sent[n0].kp, a.spec.kp)  # each policy with its own gains
+    np.testing.assert_allclose(io.sent[n0 + k - 1].kp, a.spec.kp)
+    np.testing.assert_allclose(io.sent[n0 + k].kp, stand.spec.kp)
+    np.testing.assert_allclose(actions(infos[0].obs)[-1], before)  # the dance goes on from the stand history
+    self.assertTrue(np.all(np.diff(actions(infos[0].obs)[:, 0]) > 0))  # not one frame repeated as at a fresh start
+    back = [i for i in infos if i.mode == Mode.BALANCE][0]
+    self.assertGreater(actions(back.obs)[-1, 0], 0.4)  # ... and the stand policy goes on with the dance's
+    np.testing.assert_allclose(io.sent[-1].kp, stand.spec.kp)
+    self.assertTrue(any("c0 done, the stand policy holds the stance" in m for m in ctrl.messages))
+
+  def test_stands_with_nothing_loaded_and_picks_up_a_clip(self):
+    ctrl, io, stand, _ = standing([])
+    self.assertEqual(ctrl.mode, Mode.BALANCE)
+    run(ctrl, io, 3, {0: ["play"]})
+    self.assertTrue(any("no clip loaded" in m for m in ctrl.messages))
+    a = StubPolicy(num_frames=120, still=40)
+    ctrl.select(ctrl.add_clip(Clip(name="a", policy=a)))
+    infos = run(ctrl, io, 140, {0: ["play"]})
+    self.assertEqual(order(infos), [Mode.TRACK, Mode.BALANCE])
+    self.assertEqual(a.calls, list(range(*ctrl.spans[0])))
+    self.assertTrue(any("PD gains differ" in m for m in ctrl.messages))
+
+  def test_long_stand_has_no_clock(self):
+    ctrl, io, stand, _ = standing([])
+    n = len(stand.inputs)
+    infos = run(ctrl, io, 3000)  # one minute
+    self.assertTrue(all(i.mode == Mode.BALANCE for i in infos))
+    self.assertEqual(len(stand.inputs) - n, 3000)
+
+  def test_waits_for_the_entry_checks(self):
+    safety = SafetyMonitor(SafetyConfig(), np.full(J, -3.0), np.full(J, 3.0))
+    ctrl = Controller([], np.full(J, 100.0), np.full(J, 3.0), safety, Timing(),
+                      stander=Clip(name="stand/ppo", policy=StubStandPolicy()))
+    io = FakeG1Interface(J, q0=DEFAULT_Q)
+    run(ctrl, io, 130, {0: ["stand_up"]})
+    io.lag = 0.0  # the robot does not follow: still sagging
+    io.q = DEFAULT_Q + 0.5
+    infos = run(ctrl, io, 200)
+    self.assertTrue(all(i.mode == Mode.STAND for i in infos))
+    self.assertEqual(sum("balance waiting: pose error" in m for m in ctrl.messages), 2)  # every 2 s
+    io.q = DEFAULT_Q.copy()
+    io.lag = 0.2
+    infos = run(ctrl, io, 40)
+    self.assertIn(Mode.BALANCE, [i.mode for i in infos])
+
+  def test_b_leaves_to_the_pd_stance_until_start(self):
+    ctrl, io, _, _ = standing([StubPolicy(num_frames=200, still=60)])
+    infos = run(ctrl, io, 300, {0: ["abort"]})
+    self.assertEqual(order(infos), [Mode.POST_TRACK, Mode.STAND])
+    infos = run(ctrl, io, 100, {0: ["stand_up"]})
+    self.assertEqual(order(infos), [Mode.STAND, Mode.PRE_TRACK, Mode.BALANCE])
+
+  def test_abort_in_the_clip_rebalances(self):
+    ctrl, io, _, _ = standing([StubPolicy(num_frames=200, still=60)])
+    infos = run(ctrl, io, 200, {0: ["play"], 50: ["abort"]})
+    self.assertEqual(order(infos), [Mode.TRACK, Mode.POST_TRACK, Mode.STAND, Mode.PRE_TRACK, Mode.BALANCE])
+
+  def test_picking_a_clip_keeps_the_stand_policy(self):
+    a, b = StubPolicy(num_frames=200, still=60, seed=1), StubPolicy(num_frames=150, still=60, seed=2)
+    moving = StubPolicy(num_frames=60)  # does not start still
+    ctrl, io, stand, _ = standing([a, b, moving])
+    n = len(stand.inputs)
+    infos = run(ctrl, io, 5, {0: ["next_clip"]})
+    self.assertEqual(ctrl.clip_index, 1)
+    self.assertTrue(all(i.mode == Mode.BALANCE for i in infos))
+    self.assertEqual((a.calls, b.calls, len(stand.inputs) - n), ([], [], 5))
+    infos = run(ctrl, io, 200, {0: ["play"]})
+    self.assertEqual(order(infos), [Mode.TRACK, Mode.BALANCE])
+    self.assertEqual([i.frame for i in infos if i.mode == Mode.TRACK], list(range(*ctrl.spans[1])))
+    run(ctrl, io, 3, {0: ["next_clip"]})
+    self.assertEqual((ctrl.clip_index, ctrl.spans[2]), (2, (0, 59)))  # no still ends: played whole
+    infos = run(ctrl, io, 3, {0: ["play"]})
+    self.assertTrue(all(i.mode == Mode.BALANCE for i in infos))
+    self.assertTrue(any("c2 does not start in the stance" in m for m in ctrl.messages))
+
+  def test_clip_that_ends_moving_goes_back_through_pd(self):
+    moving_end = StubPolicy(num_frames=200, still=60)
+    moving_end.reference.joint_pos[-1] += 0.3  # ends away from the stance
+    ctrl, io, _, _ = standing([moving_end])
+    infos = run(ctrl, io, 400, {0: ["play"]})
+    self.assertEqual(order(infos), [Mode.TRACK, Mode.POST_TRACK, Mode.STAND, Mode.PRE_TRACK, Mode.BALANCE])
+    self.assertEqual(ctrl.spans[0][1], 199)
+
+  def test_hot_motor_keeps_standing_but_starts_no_clip(self):
+    a = StubPolicy(num_frames=120, still=40)
+    ctrl, io, _, _ = standing([a])
+    io.temp[3] = 72.0
+    infos = run(ctrl, io, 50, {5: ["play"]})
+    self.assertTrue(all(i.mode == Mode.BALANCE for i in infos))
+    self.assertEqual(a.calls, [])
+    warnings = [m for m in ctrl.messages if "temperature warning" in m]
+    self.assertEqual(len(warnings), 1)  # once, not every tick
+    self.assertTrue(any("play refused" in m and "72 C" in m for m in ctrl.messages))
+    io.temp[3] = 77.5
+    run(ctrl, io, 5)
+    self.assertEqual(len([m for m in ctrl.messages if "temperature warning" in m]), 2)  # again 5 C higher
+    io.temp[3] = 60.0
+    infos = run(ctrl, io, 150, {0: ["play"]})
+    self.assertEqual(order(infos), [Mode.TRACK, Mode.BALANCE])  # cooled down: plays again
+    io.temp[3] = 86.0
+    run(ctrl, io, 2)
+    self.assertEqual(ctrl.mode, Mode.DAMP)
+
+  def test_play_from_balance_needs_the_entry_checks(self):
+    a = StubPolicy(num_frames=200, still=60)
+    ctrl, io, _, _ = standing([a])
+    io.quat = np.array([np.cos(0.1), np.sin(0.1), 0.0, 0.0])  # 11 deg roll: over the 8 deg entry check
+    infos = run(ctrl, io, 5, {0: ["play"]})
+    self.assertTrue(all(i.mode == Mode.BALANCE for i in infos))
+    self.assertTrue(any("play refused: tilt" in m for m in ctrl.messages))
+    self.assertEqual(a.calls, [])
+
+  def test_b_stops_the_unattended_play(self):
+    a = StubPolicy(num_frames=200, still=60)
+    safety = SafetyMonitor(SafetyConfig(), np.full(J, -3.0), np.full(J, 3.0))
+    ctrl = Controller([Clip(name="c", policy=a)], np.full(J, 100.0), np.full(J, 3.0), safety, Timing(),
+                      stander=Clip(name="stand/ppo", policy=StubStandPolicy()))
+    io = FakeG1Interface(J, q0=DEFAULT_Q)
+    auto, infos = run_auto(ctrl, io, 500, events_at={250: ["abort"]})  # B while settling in BALANCE
+    self.assertNotIn(Mode.TRACK, [i.mode for i in infos])
+    self.assertEqual((ctrl.mode, a.calls), (Mode.STAND, []))
+    self.assertTrue(auto.done)
+
+  def test_clip_with_another_history_goes_through_pd(self):
+    a = StubPolicy(num_frames=200, still=60)
+    a.spec.history_length = 3
+    ctrl, io, _, _ = standing([a])
+    self.assertEqual((ctrl.spans[0], ctrl.still_start, ctrl.still_end), ((0, 199), [False], [False]))
+    self.assertTrue(any("proprio history or action scale differ" in m for m in ctrl.messages))
+
+  def test_internal_error_damps(self):
+    a = StubPolicy(num_frames=200, still=60)
+    ctrl, io, _, _ = standing([a])
+    ctrl._obs = None  # a bug: play from BALANCE has no observation builder
+    infos = run(ctrl, io, 2, {0: ["play"]})
+    self.assertEqual(ctrl.mode, Mode.DAMP)
+    self.assertIn("internal error", ctrl.fault)
+    np.testing.assert_allclose(io.sent[-1].kp, 0.0)
+
+  def test_stand_policy_must_be_one(self):
+    safety = SafetyMonitor(SafetyConfig(), np.full(J, -3.0), np.full(J, 3.0))
+    with self.assertRaises(ValueError):
+      Controller([], np.full(J, 100.0), np.full(J, 3.0), safety, Timing(),
+                 stander=Clip(name="dance", policy=StubPolicy(num_frames=100, still=40)))
+
+  def test_without_it_clips_play_whole_through_pd(self):
+    ctrl, policy = make_controller(StubPolicy(num_frames=200, still=60))
+    self.assertEqual((ctrl.spans[0], ctrl.still_start, ctrl.still_end), ((0, 199), [False], [False]))
+    io = FakeG1Interface(J, q0=DEFAULT_Q)
+    infos = run(ctrl, io, 500, {0: ["stand_up"], 200: ["play"]})
+    self.assertEqual(order(infos), [Mode.STAND_UP, Mode.STAND, Mode.PRE_TRACK, Mode.TRACK, Mode.POST_TRACK, Mode.STAND])
+    self.assertEqual(policy.calls, list(range(199)))
+
+  def test_auto_run(self):
+    a = StubPolicy(num_frames=200, still=60)
+    safety = SafetyMonitor(SafetyConfig(), np.full(J, -3.0), np.full(J, 3.0))
+    stand = StubStandPolicy()
+    ctrl = Controller([Clip(name="c", policy=a)], np.full(J, 100.0), np.full(J, 3.0), safety, Timing(),
+                      stander=Clip(name="stand/ppo", policy=stand))
+    io = FakeG1Interface(J, q0=np.zeros(J), lag=0.3)
+    auto, infos = run_auto(ctrl, io, 700)
+    self.assertEqual(order(infos), [Mode.ZERO_TORQUE, Mode.STAND_UP, Mode.STAND, Mode.PRE_TRACK, Mode.BALANCE,
+                                    Mode.TRACK, Mode.BALANCE])
+    modes = [i.mode for i in infos]
+    self.assertEqual(modes.index(Mode.TRACK) - modes.index(Mode.BALANCE), 50)  # settle_s 1.0 in BALANCE
+    self.assertEqual(a.calls, list(range(*ctrl.spans[0])))
+    self.assertTrue(auto.done)
+    self.assertTrue(any("the stand policy keeps the robot standing" in m for m in ctrl.messages))
+
+  def test_auto_run_gives_up_when_the_stand_policy_cannot_take_over(self):
+    a = StubPolicy(num_frames=200, still=60)
+    stand = StubStandPolicy()
+    safety = SafetyMonitor(SafetyConfig(), np.full(J, -3.0), np.full(J, 3.0))
+    ctrl = Controller([Clip(name="c", policy=a)], np.full(J, 100.0), np.full(J, 3.0), safety, Timing(),
+                      stander=Clip(name="stand/ppo", policy=stand))
+    io = FakeG1Interface(J, q0=DEFAULT_Q)
+    io.quat = np.array([np.cos(0.1), np.sin(0.1), 0.0, 0.0])  # 11 deg roll: over the 8 deg entry check
+    auto, infos = run_auto(ctrl, io, 400)
+    self.assertEqual(ctrl.mode, Mode.STAND)
+    self.assertTrue(auto.done)
+    self.assertTrue(any("could not take the stance over" in m for m in ctrl.messages))
+    self.assertEqual((a.calls, stand.inputs), ([], []))
+
+
+class RecorderTest(unittest.TestCase):
+  def test_mixed_actor_inputs_are_saved(self):
+    import json
+    import tempfile
+
+    from deploy.recorder import Recorder
+    from deploy.robot_io import JointCommand
+    from deploy.state_machine import StepInfo
+
+    with tempfile.TemporaryDirectory() as out:
+      for part_ticks in (100, 4):  # one log.npz; several parts written by the background thread
+        rec = Recorder(os.path.join(out, str(part_ticks)), J, part_ticks=part_ticks)
+        cmd = JointCommand(q=np.zeros(J), kp=np.zeros(J), kd=np.zeros(J))
+        for k, width in enumerate([0, 930, 930, 1570, 1570, 930, 0, 930]):
+          obs = np.ones(width) if width else None
+          info = StepInfo(mode=Mode.BALANCE, clip=0, frame=-1, action=None, obs=obs)
+          rec.append(0.02 * k, None, cmd, info, {"state_age": 0.0, "compute_s": 0.001, "lateness_s": 0.0})
+        rec.save({"x": 1})
+        files = sorted(f for f in os.listdir(rec.out_dir) if f.endswith(".npz"))
+        rows = np.concatenate([np.load(os.path.join(rec.out_dir, f))["obs"][:, :930] for f in files])
+        self.assertEqual(len(rows), 8)
+        self.assertTrue(np.isnan(rows[0]).all() and (rows[1] == 1).all())
+        with open(os.path.join(rec.out_dir, "session.json"), encoding="utf-8") as f:
+          self.assertEqual(json.load(f)["x"], 1)
+
+
+class MenuTest(unittest.TestCase):
+  """Home menu keys -> commands for the control loop (no terminal needed)."""
+
+  def setUp(self):
+    from deploy.menu import MenuModel, PolicyEntry, Project, Status
+
+    self.Status = Status
+    projects = [Project("chika", "千花", [PolicyEntry("chika/part1-lift", "part1-lift", "", True, 41.6, "4/40"),
+                                          PolicyEntry("chika/part2-lift", "part2-lift", "", False, 48.8, "2/40")]),
+                Project("reze", "Reze", [PolicyEntry("reze/stable", "stable", "", True, 25.6, "")])]
+    self.model = MenuModel(lambda: projects)
+
+  def keys(self, keys, **status):
+    st = self.Status(**status)
+    out = []
+    for k in keys:
+      out += self.model.key(k, st)
+    return out
+
+  def test_pick_project_and_policy_loads_it(self):
+    self.assertEqual(self.keys(["l", "enter", "down", "enter"], started=True, mode="BALANCE"), [("load", "chika/part2-lift")])
+    self.assertEqual(self.model.screen, "home")
+
+  def test_loaded_policy_is_selected_not_loaded_again(self):
+    st = dict(started=True, mode="BALANCE", clips=["reze/stable", "chika/part1-lift"], seconds=[20.0, 38.0],
+              stands=[(True, True)] * 2)
+    self.assertEqual(self.keys(["l", "enter", "enter"], **st), [("select", 1)])
+
+  def test_back_out_of_the_lists(self):
+    self.assertEqual(self.keys(["l", "enter", "back", "back"], started=True, mode="BALANCE"), [])
+    self.assertEqual(self.model.screen, "home")
+
+  def test_actions(self):
+    self.assertEqual(self.keys(["s", "a", "b", "d"], started=True, mode="BALANCE"),
+                     [("event", "stand_up"), ("event", "play"), ("event", "abort"), ("event", "damp")])
+
+  def test_quit_needs_confirmation(self):
+    self.assertEqual(self.keys(["q", "n"], started=True, mode="BALANCE"), [])
+    self.assertEqual(self.keys(["q", "y"], started=True, mode="BALANCE"), [("quit",)])
+
+  def test_no_loading_while_dancing(self):
+    out = self.keys(["l"], started=True, mode="TRACK")
+    self.assertEqual(out[0][0], "note")
+    self.assertEqual(self.model.screen, "home")
+
+  def test_before_the_robot_loop_runs_only_loading(self):
+    self.assertEqual(self.keys(["s", "a"], started=False)[0][0], "note")
+
+  def test_screen_fits_the_terminal(self):
+    from deploy.menu import width
+
+    st = self.Status(started=True, mode="TRACK", clips=["chika/part1-lift"], seconds=[38.4], stands=[(True, True)],
+                     frame=600, stand="reze/stable", tilt=1.5)
+    lines = self.model.lines(st, [f"message {i}" for i in range(50)], 60, 20)
+    self.assertLessEqual(len(lines), 20)
+    self.assertIn("12.0 / 38.4 s", lines[0][0])
+    self.assertIn("reze/stable", lines[1][0])
+    self.assertIn("1.5°", lines[1][0])
+    hot = self.model.lines(self.Status(started=True, mode="BALANCE", temp=72.0, temp_warn=True), [], 80, 20)
+    self.assertIn("电机过热 72°C", hot[0][0])
+    self.assertNotIn("[a] 开始跳", "".join(text for text, _ in hot))
+    self.assertTrue(all(width(text) <= 60 for text, _ in lines))
+    self.assertEqual(lines[-1][0], " message 49")
+
+
 class ObservationTest(unittest.TestCase):
   def setUp(self):
     self.spec = make_spec(60)
@@ -355,6 +707,15 @@ class ObservationTest(unittest.TestCase):
     idx = b.goal_indices(55)
     self.assertEqual(list(idx), [55, 59, 59, 59, 59, 59, 59, 59, 59, 59])
 
+  def test_proprio_is_the_history_alone(self):
+    """The stand policy's input is the motion input's first 930 values: one history serves both."""
+    args = ([1, 0, 0, 0], [0.1, 0.0, 0.0], DEFAULT_Q + 0.01, np.zeros(J), np.full(J, 0.2))
+    a = ObsBuilder(self.spec, self.ref)
+    a.reset(np.array([1.0, 0, 0, 0]))
+    b = ObsBuilder(self.spec, None)
+    b.reset(np.array([1.0, 0, 0, 0]))
+    np.testing.assert_allclose(a.build(5, *args)[:930], b.build_proprio(*args), atol=1e-12)
+
   def test_rot6d_order(self):
     q = rot.normalize(np.array([0.9, 0.1, 0.2, 0.3]))
     m = rot.matrix(q)
@@ -379,6 +740,16 @@ class MiscTest(unittest.TestCase):
     edges = ButtonEdges()
     self.assertEqual(edges.update(bytes(data)), {"A", "start"})
     self.assertEqual(edges.update(bytes(data)), set())
+
+  def test_fake_runs_skip_the_stand_policy_unless_named(self):
+    from types import SimpleNamespace
+
+    from deploy.run import load_stander
+    said, cfg = [], {"control": {"stand_policy": "stand"}}
+    self.assertIsNone(load_stander(cfg, SimpleNamespace(stand_policy=None, fake=True), 1, said.append))
+    self.assertIn("fake", said[0])
+    with self.assertRaises(SystemExit):  # named: loaded even on the fake robot (and missing here)
+      load_stander(cfg, SimpleNamespace(stand_policy="stand/no-such-policy", fake=True), 1, said.append)
 
 
 if __name__ == "__main__":

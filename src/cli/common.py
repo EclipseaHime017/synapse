@@ -10,7 +10,7 @@ from typing import List, Optional, Sequence
 
 from library import CASES, ROOT, LibraryError, Policy, policies, resources
 
-COMMANDS = ("train", "new", "prepare", "preview", "cut", "play", "eval", "list")  # of train.sh; no resource may be called so
+COMMANDS = ("train", "new", "prepare", "preview", "cut", "play", "eval", "list", "stand")  # of train.sh; no resource may be called so
 USES = {"sim": "训练和仿真", "hmr": "视频人体估计", "hands": "视频手部检测", "deploy": "实机部署"}
 
 

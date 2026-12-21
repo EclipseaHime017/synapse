@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional
+from typing import Optional, Tuple
 
 import numpy as np
 
@@ -18,6 +18,7 @@ class SafetyConfig:
   limit_tolerance: float = 0.1  # measured q may exceed the joint range by this much (rad)
   max_target_error: float = 1.5  # |q_cmd - q| (rad) while powered
   max_motor_temp_c: float = 85.0
+  warn_motor_temp_c: float = 70.0  # from here on: warned, and no new clip starts; standing goes on
   max_consecutive_overruns: int = 5
   # TRACK entry preconditions (checked in STAND before PRE_TRACK)
   entry_max_tilt_deg: float = 8.0
@@ -71,6 +72,10 @@ class SafetyMonitor:
     if hot.size:
       return f"motor {int(hot[0])} at {state.temp[hot[0]]:.0f} C"
     return None
+
+  def hottest(self, state: RobotState) -> Tuple[int, float]:
+    j = int(np.argmax(state.temp))
+    return j, float(state.temp[j])
 
   def check_command(self, q_cmd: np.ndarray, state: RobotState) -> Optional[str]:
     if not np.all(np.isfinite(q_cmd)):

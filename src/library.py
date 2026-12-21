@@ -176,6 +176,13 @@ class Policy:
     def is_default(self) -> bool:
         return self.data.get("default") is True
 
+    def music(self) -> Optional[Tuple[Path, float]]:
+        """(audio file, seconds into it at the clip's first frame) when policy.yaml says sound: true, else None.
+        Raises LibraryError when the music is asked for but missing."""
+        if self.data.get("sound") is not True:
+            return None
+        return Resource(self.resource).audio(self.data.get("motion", ""))
+
     @property
     def results(self) -> Dict[str, Any]:
         """Evaluation results by case."""
@@ -235,6 +242,8 @@ class Checkpoint:
     @property
     def onnx(self) -> Path:
         path = self.dir / ONNX
+        if not path.is_file() and (self.dir / "policy_stand.onnx").is_file():
+            raise LibraryError(f"{self.label} 是站立策略，不单独运行：./run.sh 在两段舞之间自动用它（configs/deploy.yaml 的 control.stand_policy）")
         if not path.is_file():
             raise LibraryError(f"{shown(self.dir)} 里没有 {ONNX}：真机用的是它，不是 .pt。用训练时一起导出的整个检查点目录")
         return path

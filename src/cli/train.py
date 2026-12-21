@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import sys
 
-from cli import policies, resources
+from cli import policies, resources, stand
 from cli.common import COMMANDS, list_policies, list_resources
 from library import CASES, LibraryError
 
@@ -23,6 +23,9 @@ GROUPS = """\
   ./train.sh play    <策略> [--compare <策略>]   在仿真里跑一遍，渲染对比视频
   ./train.sh eval    <策略> ...                  多种子、多工况评测
   ./train.sh list                               全部素材和策略
+
+站立
+  ./train.sh stand                              训练站立策略（PPO，不用素材），登记到 policies/stand/
 
 <策略> 写 reze/stable，或只写 reze 用默认策略。每个命令的选项：./train.sh <命令> -h，训练选项：./train.sh <素材> -h"""
 
@@ -61,6 +64,15 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--note", help="写进 policy.yaml 的说明")
     p.add_argument("--no-eval", action="store_true", help="训完不评测")
     p.add_argument("--dry-run", action="store_true", help="只打印训练命令")
+    gpu(p)
+
+    p = add("stand", stand.stand, "训练真机两段舞之间用的站立策略：PPO，速度指令为 0，本体观测和舞蹈策略相同。"
+            "训完登记到 policies/stand/<名字>/，真机由 configs/deploy.yaml 的 control.stand_policy 选用")
+    p.add_argument("--name", default="ppo", help="策略名（默认 ppo）")
+    p.add_argument("--iters", type=int, default=3000, metavar="N", help="迭代次数（默认 3000）")
+    p.add_argument("--seed", type=int, default=42)
+    p.add_argument("--from", dest="source", metavar="目录", help="不训练，登记一次已经跑完的训练（mjlab 的日志目录）")
+    p.add_argument("--note", default="PPO 站立：速度指令为 0，每 1–3 秒推一次，PD 增益 ±25%", help="写进 policy.yaml 的说明")
     gpu(p)
 
     p = add("new", resources.new, "导入一个新素材：建立 resources/<素材>/ 并把原文件复制进去。视频带声音时会一起提取成 audio.wav")

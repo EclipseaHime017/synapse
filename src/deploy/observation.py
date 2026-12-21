@@ -28,7 +28,8 @@ from .policy import PolicySpec, Reference
 
 
 class ObsBuilder:
-  def __init__(self, spec: PolicySpec, reference: Reference):
+  def __init__(self, spec: PolicySpec, reference: Optional[Reference]):
+    """reference None: the stand policy, which sees the proprio history only."""
     self.spec = spec
     self.ref = reference
     self.history: Optional[np.ndarray] = None  # (H, proprio_dim)
@@ -61,24 +62,45 @@ class ObsBuilder:
     return np.concatenate(parts)
 
   # -- lifecycle ---------------------------------------------------------------
-  def reset(self, imu_quat, start_frame: int = 0) -> None:
-    """Call at TRACK entry: aligns the reference heading to the robot's."""
-    quat = rot.normalize(np.asarray(imu_quat, dtype=np.float64))
-    self.yaw_offset = float(rot.yaw(quat) - rot.yaw(self.ref.anchor_quat[start_frame]))
-    self._ref_quat_aligned = rot.mul(rot.from_yaw(self.yaw_offset)[None], self.ref.anchor_quat)
-    self.history = None
+  def reset(self, imu_quat, start_frame: int = 0, keep_history: bool = False) -> None:
+    """Call when a policy starts: aligns the clip's reference heading to the robot's (TRACK).
 
-  def build(self, t: int, imu_quat, gyro, q, dq, last_action) -> np.ndarray:
-    """Full actor input at reference frame ``t`` (call once per control tick)."""
-    if self._ref_quat_aligned is None:
-      raise RuntimeError("reset() must be called at TRACK entry")
+    keep_history: a policy was already running (the stand policy, BALANCE -> TRACK), so
+    the proprio history and the actions in it carry on instead of being refilled.
+    """
+    if self.ref is not None:
+      quat = rot.normalize(np.asarray(imu_quat, dtype=np.float64))
+      self.yaw_offset = float(rot.yaw(quat) - rot.yaw(self.ref.anchor_quat[start_frame]))
+      self._ref_quat_aligned = rot.mul(rot.from_yaw(self.yaw_offset)[None], self.ref.anchor_quat)
+    if not keep_history:
+      self.history = None
+
+  def use_reference(self, spec: PolicySpec, reference: Reference) -> None:
+    """Hand the running history over to a clip's policy (same robot and proprio terms)."""
+    if spec.term_widths != self.spec.term_widths or spec.history_length != self.spec.history_length:
+      raise ValueError("clips with different proprio layouts cannot share a history")
+    self.spec, self.ref = spec, reference
+    self._ref_quat_aligned = None
+
+  def _push(self, imu_quat, gyro, q, dq, last_action) -> np.ndarray:
     frame = self.proprio(imu_quat, gyro, q, dq, last_action)
     if self.history is None:
       self.history = np.repeat(frame[None], self.spec.history_length, axis=0)
     else:
       self.history = np.concatenate([self.history[1:], frame[None]], axis=0)
+    return rot.normalize(np.asarray(imu_quat, dtype=np.float64))
+
+  def build(self, t: int, imu_quat, gyro, q, dq, last_action) -> np.ndarray:
+    """Full actor input at reference frame ``t`` (call once per control tick)."""
+    if self._ref_quat_aligned is None:
+      raise RuntimeError("reset() must be called at TRACK entry")
+    quat = self._push(imu_quat, gyro, q, dq, last_action)
     idx = self.goal_indices(t)
     command = np.concatenate([self.ref.joint_pos[idx], self.ref.joint_vel[idx]], axis=-1)
-    quat = rot.normalize(np.asarray(imu_quat, dtype=np.float64))
     rel = rot.mul(rot.conj(quat)[None], self._ref_quat_aligned[idx])
     return np.concatenate([self.term_major(), command.reshape(-1), rot.rot6d(rel).reshape(-1)])
+
+  def build_proprio(self, imu_quat, gyro, q, dq, last_action) -> np.ndarray:
+    """Actor input of the stand policy: the proprio history alone (call once per control tick)."""
+    self._push(imu_quat, gyro, q, dq, last_action)
+    return self.term_major()

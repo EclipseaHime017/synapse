@@ -10,6 +10,11 @@ robot:
 
 control:
   onnx_threads: 2
+  # Standing before, between and after clips (BALANCE): the PPO stand policy (./train.sh stand; no
+  # clock, the dances' proprio history) keeps the robot balanced; clips are played without their still
+  # lead and tail and hand over to it directly. "none" (or --stand-policy none, or not on this machine):
+  # the stiff PD stance only, which does not balance, and whole clips.
+  stand_policy: stand
   timing:
     dt: 0.02                 # must equal the policy's control_dt (50 Hz)
     stand_up_s: 2.5          # ZERO_TORQUE pose -> default stance
@@ -17,9 +22,10 @@ control:
     first_frame_entry_s: 2.0 # same, plus target -> clip frame 0 (entry: first_frame)
     post_track_s: 1.0        # last target -> stance, policy gains -> stand gains
     damp_kd: 8.0             # DAMP: kp 0, this kd (unitree_rl_gym create_damping_cmd)
+    balance_delay_s: 1.0     # PD stance this long after standing up, then the stand policy takes it over
   auto:                      # ./run.sh: unattended stand -> policy -> stand
     start_delay_s: 3.0       # limp before standing up (time to Ctrl+C)
-    settle_s: 2.0            # in STAND before the clip starts
+    settle_s: 5.0            # standing (BALANCE) before the clip starts: time to slacken the gantry
     play_timeout_s: 10.0     # retry a refused play (entry checks) this long, then stay standing
     retry_s: 1.0
 
@@ -43,6 +49,7 @@ safety:
   limit_tolerance: 0.1
   max_target_error: 1.5
   max_motor_temp_c: 85.0
+  warn_motor_temp_c: 70.0      # from here on: warning, and no new clip starts (standing goes on)
   max_consecutive_overruns: 5
   entry_max_tilt_deg: 8.0
   entry_max_joint_error: 0.25

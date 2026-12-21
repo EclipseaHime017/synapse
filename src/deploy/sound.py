@@ -109,6 +109,14 @@ class Sound:
           self.messages.append(f"sound: cannot start {self.command[0]}: {error}")
 
 
+def cut_clip(text: str, duration_s: float, out: str) -> str:
+  """'file@seconds' (the time in the file at the clip's first frame) -> the clip's own WAV at out; a message."""
+  path, _, seconds = text.rpartition("@")
+  cut(path, out, float(seconds), duration_s)
+  begins = max(-float(seconds), 0.0)
+  return f"sound: {os.path.basename(path)}" + (f", starts {begins:.1f} s into the clip" if begins else "")
+
+
 def prepare(requests: Dict[int, str], durations: Dict[int, float], folder: str, report) -> Optional[Sound]:
   """Sound for {clip index: 'file@seconds'} (the time in the file at the clip's first frame), or None."""
   if not requests:
@@ -119,12 +127,9 @@ def prepare(requests: Dict[int, str], durations: Dict[int, float], folder: str, 
     return None
   files = {}
   for clip, text in requests.items():
-    path, _, seconds = text.rpartition("@")
     try:
       files[clip] = os.path.join(folder, f"clip{clip}.wav")
-      cut(path, files[clip], float(seconds), durations[clip])
-      begins = max(-float(seconds), 0.0)
-      report(f"sound: {os.path.basename(path)}" + (f", starts {begins:.1f} s into the clip" if begins else ""))
+      report(cut_clip(text, durations[clip], files[clip]))
     except Exception as error:  # whatever is wrong with the music, the policy has to run
       files.pop(clip, None)
       report(f"sound off for this clip: {error}")
