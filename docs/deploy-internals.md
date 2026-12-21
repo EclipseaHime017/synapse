@@ -16,12 +16,13 @@
 | `state_machine.py` | 状态机：ZERO_TORQUE → STAND_UP → STAND → PRE_TRACK → BALANCE（站立策略）→ TRACK → BALANCE；没有站立策略时，以及首尾不是静止站姿的片段，走 STAND → PRE_TRACK → TRACK → POST_TRACK → STAND；任何故障进入 DAMP；DAMP 中按 START 满足条件时重新站起，Ctrl+C 引起的 DAMP 不可恢复 |
 | `menu.py` | 主页（curses，独立线程）：选项目、选策略，在后台线程加载（ONNX、参考表、音乐），主循环每 5 拍发布一次状态；两个线程都降为普通优先级 |
 | `safety.py` | 故障检测：倾斜、lowstate 超时、NaN、关节越限、电机过温、目标偏差过大、控制周期超时；另做 TRACK 入口检查和电机温度预警 |
-| `robot_io.py` | DDS 收发（CRC、mode_pr=PR、mode_machine 回填、MotionSwitcher）；另有 `FakeG1Interface` 供测试使用 |
+| `robot_io.py` | DDS 收发（CRC、mode_pr=PR、mode_machine 回填）。发指令前先听 1 s `rt/lowcmd`，有别人在发就不启动；MotionSwitcher 的模式名只作参考，因为调试模式下它仍报 `ai`。另有 `FakeG1Interface` 供测试使用 |
 | `configs/deploy.yaml` | 时序、站立增益、安全阈值、关节限位、按键映射 |
-| `run.py` | 主循环；`--menu` 为主页，`--auto` 为无人值守流程（站起 → 跑一遍 → 回站立并保持） |
+| `run.py` | 主循环；`--menu` 为主页，`--auto` 为无人值守流程（站起 → 跑一遍 → 回站立并保持；不给 `--clip` 时只站立），`--listen-only` 只收不发，按键只打印不执行 |
 | `sound.py` | 音频：启动前剪成和动作逐帧对齐的 WAV，在单独的线程里用系统播放器播放；任何失败只打印提示 |
 | `setup/deploy.sh` | 重建 `envs/deploy` 环境 |
 | `../cli/run.py` | `./run.sh`：不写策略进主页；写了就无人值守跑一遍。找音频、检查环境和网口，然后启动 `run.py` |
+| `../cli/robot_test.py` | `./test.sh link / buttons / stand`：同样的环境和网口检查，然后以 `--listen-only` 或不带舞蹈的 `--auto` 启动 `run.py` |
 
 ## 环境
 `envs/deploy`（Python 3.12）已经建好，路径是相对的，跟 `envs/sim` 一样可以随仓库一起移动。其中 CycloneDDS 0.10.2 没有对应的 wheel，C 库是从源码编译进 `envs/deploy/opt/` 的。复制到其他机器后可以直接用，要求 x86_64、glibc ≥ 2.34（Ubuntu 22.04+）。CycloneDDS 打了两处补丁：配置日志的缓冲区越界（Ubuntu 24.04+ 编译会崩溃），以及 glibc 2.38 的 `__isoc23_*` 符号。不满足要求的机器（如 G1 自带的 aarch64 Jetson）在本机重建（需要联网、python3-venv、git、cmake、gcc）：

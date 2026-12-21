@@ -511,7 +511,8 @@ class AutoTiming:
 
 
 class AutoRun:
-  """Unattended run (run.sh): stand up, settle, play the current clip once, end standing.
+  """Unattended run (run.sh): stand up, settle, play the current clip once, end standing. Without a clip
+  (test.sh stand) it only stands up and leaves the stance to the stand policy.
 
   It only feeds the controller the same events the remote does, so the safety
   checks, entry checks and the remote (B abort, SELECT damp) all still apply.
@@ -527,9 +528,8 @@ class AutoRun:
     self._tick = 0       # calls to events() so far
     self._since = 0      # tick the current wait started
     self._stand_at = -1  # first STAND tick while waiting for BALANCE
-    if ctrl.clip is None:
-      raise ValueError("the unattended run needs a clip")
-    ctrl.messages.append(f"auto: standing up in {timing.start_delay_s:.0f} s, then {ctrl.clip.name}")
+    then = ctrl.clip.name if ctrl.clip is not None else "stand only, no clip"
+    ctrl.messages.append(f"auto: standing up in {timing.start_delay_s:.0f} s, then {then}")
 
   def _ticks(self, seconds: float) -> int:
     return max(1, int(round(seconds / self.ctrl.timing.dt)))
@@ -566,6 +566,10 @@ class AutoRun:
         return {"stand_up"}
     elif self.stage in ("stand", "play") and self.ctrl.pd_only:
       self._finish("B: holding the PD stance, no clip (it does not balance: support the robot)", tick)
+    elif self.stage == "stand" and self.ctrl.clip is None and self._standing():
+      self._finish("stand only: " + ("the stand policy keeps the robot standing" if mode == Mode.BALANCE else
+                                     "holding the PD stance (it does not balance: support the robot)")
+                   + "; Ctrl+C or SELECT to damp", tick)
     elif self.stage == "stand":
       if not self._standing():
         self._since = tick + 1  # settle time counts from the first standing tick

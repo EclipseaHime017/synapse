@@ -18,6 +18,36 @@ import numpy as np
 from .joint_map import NUM_MOTOR_SLOTS
 
 MODE_PR = 0  # series pitch/roll ankle & waist control (matches training joints)
+WATCH_S = 1.0  # s of rt/lowcmd watched before publishing; built-in motion control sends at hundreds of Hz
+RELEASE_TRIES = 3  # MotionSwitcher ReleaseMode calls (robot.motion_mode: release) before giving up
+
+
+def check_motion_control(count_foreign, mode_name, release, mode: str = "check", say=print, pause=time.sleep) -> None:
+  """Raise RuntimeError unless nobody else commands the motors.
+
+  Only rt/lowcmd traffic decides: G1 firmware keeps reporting its motion mode (e.g. 'ai') through
+  MotionSwitcher CheckMode in debug mode too, so a mode name alone does not mean built-in control is on.
+  count_foreign(): rt/lowcmd messages from others within WATCH_S; mode_name(): MotionSwitcher's mode
+  name ('' if none or unknown); release(): MotionSwitcher ReleaseMode, used only with mode 'release'.
+  """
+  name = mode_name()
+  for attempt in range(RELEASE_TRIES + 1):
+    count = count_foreign()
+    if count == 0:
+      if name:
+        say(f"MotionSwitcher reports mode '{name}', but nothing else sends rt/lowcmd: debug mode, going on")
+      return
+    who = f"built-in motion control (MotionSwitcher: '{name}')" if name else "another program"
+    problem = f"{count} rt/lowcmd messages in {WATCH_S:g} s from someone else: {who} is commanding the motors"
+    if mode != "release":
+      raise RuntimeError(f"{problem}. Put the robot on the gantry and enter debug mode (L2+R2), "
+                         "or set robot.motion_mode: release")
+    if attempt == RELEASE_TRIES:
+      raise RuntimeError(f"{problem}, still after {RELEASE_TRIES} ReleaseMode calls. Enter debug mode (L2+R2)")
+    say(f"releasing built-in motion mode '{name}' (the robot goes limp)")
+    release()
+    pause(1.0)
+    name = mode_name()
 
 
 @dataclass
@@ -55,6 +85,7 @@ class G1Interface:
     self.motor_idx = np.asarray(motor_idx)
     self.domain_id = domain_id
     self.motion_mode = motion_mode
+    self.say = lambda text: print(f"[io] {text}", flush=True)  # run() puts its own (menu or terminal) here
     self._lock = threading.Lock()
     self._state: Optional[RobotState] = None
     self._mode_machine = 0
@@ -73,61 +104,71 @@ class G1Interface:
     from unitree_sdk2py.utils.crc import CRC
 
     ChannelFactoryInitialize(self.domain_id, self.net)
+    self._sub = ChannelSubscriber("rt/lowstate", LowState_)
+    self._sub.Init(self._on_state, 10)
+    # Before ours is up, anything on rt/lowcmd is someone else: watched all along when listening only,
+    # and for WATCH_S before publishing.
+    self.foreign_cmd_count = 0
+    self._cmd_sub = ChannelSubscriber("rt/lowcmd", LowCmd_)
+    self._cmd_sub.Init(self._on_foreign_cmd, 10)
     if publish:
-      self._handle_motion_mode()
+      try:
+        self._handle_motion_mode()
+      finally:
+        with self._lock:
+          self.foreign_cmd_count = -1  # from here on it would count our own commands
+        try:
+          self._cmd_sub.Close()
+        except Exception as exc:  # a reader left open only costs a callback
+          self.say(f"closing the rt/lowcmd watch failed ({exc})")
     self._crc = CRC()
     self._cmd = unitree_hg_msg_dds__LowCmd_()
     self._pub = None
     if publish:
       self._pub = ChannelPublisher("rt/lowcmd", LowCmd_)
       self._pub.Init()
-    self._sub = ChannelSubscriber("rt/lowstate", LowState_)
-    self._sub.Init(self._on_state, 10)
-    if not publish:  # nothing of ours is on rt/lowcmd, so anything there is someone else
-      self.foreign_cmd_count = 0
-      self._cmd_sub = ChannelSubscriber("rt/lowcmd", LowCmd_)
-      self._cmd_sub.Init(self._on_foreign_cmd, 10)
     self._started = True
 
   def _on_foreign_cmd(self, msg) -> None:
     with self._lock:
-      self.foreign_cmd_count += 1
+      if self.foreign_cmd_count >= 0:
+        self.foreign_cmd_count += 1
 
   def _handle_motion_mode(self) -> None:
-    """Built-in motion control must be off before low-level commands are sent."""
+    """Built-in motion control must be off before low-level commands are sent: see check_motion_control."""
     if self.motion_mode == "skip":
       return
+    deadline = time.monotonic() + 5.0
+    while self.state_count == 0:  # the robot is discovered once its lowstate flows
+      if time.monotonic() > deadline:
+        return  # run() reports the missing lowstate and stops before anything is sent
+      time.sleep(0.01)
+    time.sleep(0.2)  # its other topics are matched within milliseconds of that
     from unitree_sdk2py.comm.motion_switcher.motion_switcher_client import MotionSwitcherClient
 
     msc = MotionSwitcherClient()
     msc.SetTimeout(5.0)
     msc.Init()
-    try:
-      status, result = msc.CheckMode()
-    except Exception as exc:  # service unavailable, e.g. already in debug mode
-      print(f"[io] MotionSwitcher CheckMode failed ({exc}); assuming debug mode", flush=True)
-      return
-    if status != 0:
-      print(
-        f"[io] MotionSwitcher CheckMode returned code {status}; cannot confirm built-in "
-        "control is off - the robot must be in debug mode (L2+R2)",
-        flush=True,
-      )
-      return
-    active = (result or {}).get("name")
-    if not active:
-      return
-    if self.motion_mode != "release":
-      raise RuntimeError(
-        f"built-in motion mode '{active}' is active. Put the robot on the gantry and "
-        "enter debug mode (L2+R2), or set robot.motion_mode: release"
-      )
-    while active:
-      print(f"[io] releasing built-in motion mode '{active}'", flush=True)
-      msc.ReleaseMode()
-      time.sleep(1.0)
-      status, result = msc.CheckMode()
-      active = (result or {}).get("name")
+
+    def mode_name() -> str:
+      try:
+        status, result = msc.CheckMode()
+      except Exception as exc:  # service unavailable
+        self.say(f"MotionSwitcher CheckMode failed ({exc})")
+        return ""
+      if status != 0:
+        self.say(f"MotionSwitcher CheckMode returned code {status}")
+        return ""
+      return str((result or {}).get("name") or "")
+
+    def count_foreign() -> int:
+      with self._lock:
+        self.foreign_cmd_count = 0
+      time.sleep(WATCH_S)
+      with self._lock:
+        return self.foreign_cmd_count
+
+    check_motion_control(count_foreign, mode_name, msc.ReleaseMode, self.motion_mode, say=self.say)
 
   def _on_state(self, msg) -> None:
     idx = self.motor_idx

@@ -4,8 +4,9 @@
 robot:
   net: ""              # interface cabled to the robot (192.168.123.x); --net overrides
   domain_id: 0
-  # check: refuse to start if built-in motion control is active (enter debug mode, L2+R2)
-  # release: release it via MotionSwitcher (robot goes limp - gantry only); skip: do nothing
+  # check: refuse to start while someone else sends rt/lowcmd, e.g. built-in motion control (enter debug
+  # mode, L2+R2; MotionSwitcher may still report 'ai' there, which is fine)
+  # release: then call MotionSwitcher ReleaseMode (robot goes limp - gantry only); skip: no check
   motion_mode: check
 
 control:

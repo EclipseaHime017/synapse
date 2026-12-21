@@ -74,6 +74,19 @@ class PolicySpec:
     return sum(self.term_widths)
 
 
+FAST_REFERENCE = 20.0  # rad/s; a reference joint this fast is an IK branch jump, not motion a joint can follow
+
+
+def fastest_step(ref: "Reference", dt: float, first: int = 0, last: Optional[int] = None) -> tuple:
+  """(rad/s, joint index, frame) of the fastest joint step of the reference within frames first..last."""
+  q = ref.joint_pos[first:(len(ref.joint_pos) if last is None else last + 1)]
+  if len(q) < 2:
+    return 0.0, 0, first
+  v = np.abs(np.diff(q, axis=0)) / dt
+  t, j = np.unravel_index(int(v.argmax()), v.shape)
+  return float(v[t, j]), int(j), first + int(t)
+
+
 @dataclass
 class Reference:
   """Per-frame reference read back from the ONNX buffers, ``T`` frames."""

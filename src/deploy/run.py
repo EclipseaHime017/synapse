@@ -8,12 +8,12 @@ By hand, on the PC cabled to the robot:
   --clip NAME=DIR a checkpoint folder with policy_motion.onnx; give it several times to switch with up/down
   --sound NAME=FILE@SECONDS  music for that clip; SECONDS is the time in the file at the clip's first frame
 
-  --listen-only   receive lowstate and run everything except publishing
-                  (stage 0: check the link, rates and remote buttons)
+  --listen-only   receive lowstate, publish nothing (./test.sh link / buttons): prints each remote
+                  button press and its event without acting on it, and the link summary at exit
   --fake          no robot; a first-order joint model stands in, and
                   --script "1:start,5:A" presses remote buttons at given seconds
   --auto          unattended: stand up, settle, play the first clip once,
-                  then hold the stance until Ctrl+C / SELECT
+                  then hold the stance until Ctrl+C / SELECT; without --clip: stand only
   --menu          home menu in the terminal: pick a project and a policy, load it while the
                   robot keeps standing, play it, come back; --clip is optional then
 
@@ -43,7 +43,7 @@ import numpy as np
 from deploy import config as config_mod
 from deploy.joint_map import motor_indices
 from deploy.menu import Loader, Menu, Status
-from deploy.policy import STAND_ONNX, OnnxMotionPolicy, OnnxStandPolicy
+from deploy.policy import FAST_REFERENCE, STAND_ONNX, OnnxMotionPolicy, OnnxStandPolicy, fastest_step
 from deploy.recorder import Recorder
 from deploy.remote import ButtonEdges, set_button
 from deploy.robot_io import FakeG1Interface, G1Interface, JointCommand
@@ -108,8 +108,8 @@ def main() -> int:
   p.add_argument("--max-seconds", type=float, default=0.0, help="stop after this long (0 = until Ctrl+C)")
   p.add_argument("--log-dir", help="default: <log_dir>/<timestamp>")
   args = p.parse_args()
-  if not args.clip and not args.menu:
-    p.error("--clip is required (or --menu)")
+  if not args.clip and not (args.menu or args.auto or args.listen_only):
+    p.error("--clip is required (or --menu; --auto and --listen-only run the stand policy alone)")
 
   cfg = config_mod.load(args.config)
   threads = int(cfg["control"].get("onnx_threads", 2))
@@ -229,7 +229,9 @@ def run(p, args, cfg, threads: int, menu, say, sound_dir: str) -> int:
               music_of[clip.name] = music
         time.sleep(0.05)
 
-  spec = (clips[0] if clips else stander).policy.spec  # the menu may start with the stand policy alone
+  if not clips and stander is None:
+    p.error("no clip and no stand policy: nothing to run")
+  spec = (clips[0] if clips else stander).policy.spec  # the menu and test.sh may run the stand policy alone
   names = spec.joint_names
   q_low, q_high = config_mod.joint_limits(cfg, names)
   stand_kp, stand_kd = config_mod.stand_gains(cfg, names)
@@ -239,6 +241,11 @@ def run(p, args, cfg, threads: int, menu, say, sound_dir: str) -> int:
   def describe(i: int) -> None:
     first, last = ctrl.spans[i]
     clip = ctrl.clips[i]
+    speed, joint, frame = fastest_step(clip.policy.reference, clip.policy.spec.control_dt, first, last)
+    if speed > FAST_REFERENCE:
+      say(f"WARNING clip {clip.name}: reference {clip.policy.spec.joint_names[joint]} moves at {speed:.0f} rad/s "
+          f"at frame {frame} ({frame * clip.policy.spec.control_dt:.1f} s), an IK branch jump that the joint cannot "
+          "follow; on the robot it ends in DAMP (target error). Regenerate the motion and retrain")
     ends = [w for w, ok in (("before", ctrl.still_start[i]), ("after", ctrl.still_end[i])) if ok]
     say(f"clip {clip.name}: plays frames {first}-{last} of {clip.policy.spec.num_frames}; "
         + (f"the stand policy {ctrl.stander.name} keeps the robot standing " + " and ".join(ends) + " it"
@@ -274,7 +281,14 @@ def run(p, args, cfg, threads: int, menu, say, sound_dir: str) -> int:
       net, motor_indices(names), int(cfg["robot"]["domain_id"]),
       "skip" if args.listen_only else cfg["robot"]["motion_mode"],
     )
-  io.start(publish=not args.listen_only)
+    io.say = say
+  try:
+    io.start(publish=not args.listen_only)
+  except RuntimeError as error:  # someone else commands the motors; nothing of ours was sent
+    if menu is not None:
+      menu.stop()
+    print(f"[deploy] not started: {error}", file=sys.stderr)
+    return 2
 
   stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
   out_dir = args.log_dir or os.path.join(config_mod.repo_path(cfg["log_dir"]), stamp + ("-fake" if args.fake else ""))
@@ -321,6 +335,10 @@ def run(p, args, cfg, threads: int, menu, say, sound_dir: str) -> int:
       state = io.latest()
       pressed = edges.update(state.remote) if state is not None else set()
       events = {buttons[b] for b in pressed if b in buttons}
+      if args.listen_only:  # nothing is sent: report the buttons instead of acting on them
+        ctrl.messages.extend(f"remote: {b} pressed" + (f" -> {buttons[b]}" if b in buttons else " (no event)")
+                             for b in sorted(pressed))
+        events = set()
       if auto is not None:
         events |= auto.events()
       if menu is not None:

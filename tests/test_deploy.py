@@ -568,6 +568,18 @@ class StandPolicyTest(unittest.TestCase):
     self.assertTrue(any("could not take the stance over" in m for m in ctrl.messages))
     self.assertEqual((a.calls, stand.inputs), ([], []))
 
+  def test_stand_only_run_without_a_clip(self):
+    stand = StubStandPolicy()
+    safety = SafetyMonitor(SafetyConfig(), np.full(J, -3.0), np.full(J, 3.0))
+    ctrl = Controller([], np.full(J, 100.0), np.full(J, 3.0), safety, Timing(), stander=Clip(name="stand/ppo", policy=stand))
+    io = FakeG1Interface(J, q0=np.zeros(J), lag=0.3)
+    auto, infos = run_auto(ctrl, io, 500)
+    self.assertEqual(order(infos), [Mode.ZERO_TORQUE, Mode.STAND_UP, Mode.STAND, Mode.PRE_TRACK, Mode.BALANCE])
+    self.assertTrue(auto.done)
+    self.assertEqual(ctrl.mode, Mode.BALANCE)
+    self.assertTrue(any("stand only: the stand policy keeps the robot standing" in m for m in ctrl.messages))
+    self.assertGreater(len(stand.inputs), 100)
+
 
 class RecorderTest(unittest.TestCase):
   def test_mixed_actor_inputs_are_saved(self):
@@ -740,6 +752,36 @@ class MiscTest(unittest.TestCase):
     edges = ButtonEdges()
     self.assertEqual(edges.update(bytes(data)), {"A", "start"})
     self.assertEqual(edges.update(bytes(data)), set())
+
+  def test_motion_control_check_goes_by_lowcmd_traffic(self):
+    from deploy.robot_io import RELEASE_TRIES, check_motion_control
+    said, released = [], []
+
+    def check(counts, name="ai", mode="check"):
+      counts = iter(counts)
+      check_motion_control(lambda: next(counts), lambda: name, lambda: released.append(1), mode,
+                           say=said.append, pause=lambda s: None)
+
+    check([0])  # debug mode: the firmware still says 'ai', but nobody else sends rt/lowcmd
+    self.assertIn("debug mode", said[-1])
+    check([0], name="")
+    with self.assertRaisesRegex(RuntimeError, "'ai'.*L2\\+R2"):
+      check([480])
+    with self.assertRaisesRegex(RuntimeError, "another program"):
+      check([120], name="")
+    check([480, 0], mode="release")
+    self.assertEqual(len(released), 1)
+    with self.assertRaisesRegex(RuntimeError, "ReleaseMode"):  # no endless loop when 'ai' never goes
+      check([480] * (RELEASE_TRIES + 1), mode="release")
+    self.assertEqual(len(released), 1 + RELEASE_TRIES)
+
+  def test_fastest_reference_step(self):
+    from deploy.policy import Reference, fastest_step
+    q = np.zeros((50, 3))
+    q[30:, 1] = 2.0  # an IK branch jump of 2 rad in one 20 ms step
+    ref = Reference(joint_pos=q, joint_vel=np.zeros_like(q), anchor_quat=np.tile([1.0, 0, 0, 0], (50, 1)))
+    self.assertEqual(fastest_step(ref, 0.02), (100.0, 1, 29))
+    self.assertEqual(fastest_step(ref, 0.02, 0, 29)[0], 0.0)  # frames not played do not count
 
   def test_fake_runs_skip_the_stand_policy_unless_named(self):
     from types import SimpleNamespace

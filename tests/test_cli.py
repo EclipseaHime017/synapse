@@ -17,7 +17,7 @@ from unittest import mock
 import numpy as np
 
 import library as lib
-from cli import policies, resources, run, train
+from cli import policies, resources, robot_test, run, train
 from cli.common import COMMANDS, pad, width
 from deploy import sound
 from library import LibraryError
@@ -302,8 +302,20 @@ class CommandLineTest(unittest.TestCase):
 
   def test_run_modes(self):
     args = run.parser().parse_args(["a/b", "c/d", "--manual", "--ckpt", "x.onnx"])
-    self.assertEqual((args.policy, args.ckpt, args.manual, args.listen), (["a/b", "c/d"], ["x.onnx"], True, None))
-    self.assertEqual(run.parser().parse_args(["a/b", "--listen"]).listen, 10.0)
+    self.assertEqual((args.policy, args.ckpt, args.manual), (["a/b", "c/d"], ["x.onnx"], True))
+    with self.assertRaises(SystemExit), mock.patch("sys.stderr"):
+      run.parser().parse_args(["a/b", "--listen"])  # the checks moved to ./test.sh
+
+  def test_robot_checks(self):
+    def argv(*words):
+      args = robot_test.parser().parse_args(list(words))
+      args.net = "eth9"
+      return robot_test.command(args)[1:]
+
+    self.assertEqual(argv("link"), ["-m", "deploy.run", "--net", "eth9", "--listen-only", "--max-seconds", "10"])
+    self.assertEqual(argv("buttons", "30")[-3:], ["--listen-only", "--max-seconds", "30"])
+    self.assertEqual(argv("stand"), ["-m", "deploy.run", "--net", "eth9", "--auto"])  # no clip: stand only
+    self.assertEqual(argv("stand", "60", "--stand-policy", "stand/ppo")[-4:], ["--max-seconds", "60", "--stand-policy", "stand/ppo"])
 
 
 class TextTest(unittest.TestCase):
