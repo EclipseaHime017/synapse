@@ -4,6 +4,7 @@
 
 | 脚本 | 在哪里用 | 做什么 |
 |---|---|---|
+| `./test.sh` | 接机器人的电脑 | 跳舞之前的检查：链路、遥控器按键、站立 |
 | `./run.sh` | 接机器人的电脑 | 在 G1 上运行策略 |
 | `./train.sh` | 训练机 | 导入视频、重定向、训练、仿真评测 |
 
@@ -18,7 +19,21 @@
 ./run.sh reze/stable <素材>/<策略> --manual   # 一次装两个，遥控器上/下键切换
 ```
 
-站立、跳舞之间由站立策略 `policies/stand/` 保持平衡。它要和舞蹈策略一起复制到接机器人的电脑上，在训练机上用 `./train.sh stand` 训练（PPO，约 35 分钟）。上机步骤见 [docs/deploy.md](docs/deploy.md)。
+站立、跳舞之间由站立策略 `policies/stand/` 保持平衡。它要和舞蹈策略一起复制到接机器人的电脑上，在训练机上用 `./train.sh stand` 训练（PPO，约 35 分钟）。
+
+## 上机流程
+
+在接机器人的电脑上、项目根目录下，机器人挂在吊架上。每步的判断标准和出问题怎么办见 [docs/deploy.md](docs/deploy.md)。
+
+1. 网线接好，网口配 192.168.123.x/24（不能是 .161、.164），`ping 192.168.123.161` 能通。
+2. `./test.sh link`：只收不发。摘要里 `rt/lowstate` 几百 Hz，`age p99` 几毫秒。
+3. 遥控器 L2+R2 进调试模式（关节变软），`./test.sh buttons`：依次按 START、A、SELECT，每次打印 `remote: … pressed`；结束时 `rt/lowcmd from other programs: 0`，`pelvis tilt` 接近 0°。
+4. `./test.sh stand`：3 s 后站起，出现 `BALANCE stand/ppo` 后慢慢放松吊绳，应自己站住；吊架承重后 Ctrl+C。
+5. 新策略第一次上机：`./run.sh <素材>/<策略> --manual`，START 站起，悬空按 A 看动作方向和节奏，再着地跳。
+6. 跳舞：`./run.sh` 主页（`l` 加载、`s` 站起、`a` 跳），或 `./run.sh <素材>/<策略>` 无人值守。
+7. 结束：吊架承重，Ctrl+C（主页 `q` `y`），阻尼 1 s 后退出；重启机器人回到出厂运控。
+
+有危险随时按遥控器 SELECT（主页 `d`）或 Ctrl+C 阻尼。加载时打印 `WARNING clip … IK branch jump` 的策略不要上机。
 
 **音频**：把文件放到 `resources/<素材>/audio.wav`（也可以是 mp3 等，需要 ffmpeg），在策略的 `policy.yaml` 里写 `sound: true`，运行时就会和动作同步播放。
 - 音乐默认从舞蹈开始时响起，前面的站立过渡不出声。要提前或推后，在 `resource.yaml` 里写 `audio: {file: audio.wav, start_s: 0.2}`，单位秒，正数推后；音频文件本身已包含 3.5 秒站立过渡的写 `start_s: -3.5`。
@@ -54,14 +69,14 @@
 | `resources/<素材>/` | `resource.yaml` 登记来源、音频、各动作版本怎么来的；`source/` 原文件，`work/` 中间结果，`versions/` 动作，`audio.wav` 配乐 | 只有 reze 的 yaml |
 | `policies/<素材>/<策略>/` | `policy.yaml` 默认策略、音频开关、来历，直接手改；`eval.yaml` 评测结果；`checkpoint-*/` 权重和 ONNX | 只有 reze/stable 的 yaml |
 | `configs/` | `deploy.yaml` 机器人参数（增益、安全阈值、按键），`train.yaml` 训练配方 | 是 |
-| `src/` | `motion` 重定向，`train` 训练，`eval` 仿真评测和渲染，`deploy` 实机，`cli` 两个脚本的命令 | 是 |
+| `src/` | `motion` 重定向，`train` 训练，`eval` 仿真评测和渲染，`deploy` 实机，`cli` 三个脚本的命令 | 是 |
 | `third_party/` | mjlab、SuperMimic（SuperMimic 有本项目的改动） | 是 |
-| `setup/`、`tests/`、`docs/` | 环境安装脚本；单元测试；文档 | 是 |
-| `runs/`、`outputs/`、`archive/` | 仿真和部署日志；视频；旧实验 | 否 |
+| `setup/`、`tests/`、`docs/` | 环境安装脚本；单元测试；说明文档 | 是 |
+| `runs/`、`outputs/`、`archive/`、`logs/` | 仿真和部署日志；视频；旧实验；进度总结和上机反馈 | 否 |
 | `envs/`、`runtime/`、`models/`、`cache/` | Python 环境、第三方模型、缓存 | 否 |
 
 动作项目只留在本机，仓库里只有 reze 的说明文件作为配置示例（不含视频、动作和权重）。`resources/` 和 `policies/` 要自己备份。
 
 **把新策略带到接机器人的电脑**：复制 `policies/<素材>/<策略>/`；要播放音频再复制 `resources/<素材>/` 里的 `resource.yaml` 和 `audio.wav`。第一次要复制整个项目（含 `envs/deploy`、`runtime/`）。
 
-测试：`PYTHONPATH=src envs/sim/bin/python -m unittest discover -s tests`（换成 `envs/deploy` 时跳过重定向部分）
+单元测试：`PYTHONPATH=src envs/sim/bin/python -m unittest discover -s tests`（换成 `envs/deploy` 时跳过重定向部分）。给编程助手的约定见 [AGENT.md](AGENT.md)。
