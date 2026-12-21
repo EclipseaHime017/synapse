@@ -1,7 +1,9 @@
 """Deploy-layer state machine: the robot stands between clips; a clip plays from that stance and back.
 
     ZERO_TORQUE -stand_up-> STAND_UP -> STAND -> PRE_TRACK -> BALANCE -play-> TRACK -> BALANCE
-    without a stand policy, and for clips that do not start or end standing still:
+    with pd_after_clip, and for clips that do not end standing still:
+                                                    BALANCE -play-> TRACK -> POST_TRACK -> STAND -> PRE_TRACK -> BALANCE
+    without a stand policy, and for clips that do not start standing still:
                             STAND -play-> PRE_TRACK -> TRACK -> POST_TRACK -> STAND
     any state -fault / damp-> DAMP -stand_up-> STAND_UP   (only if SafetyMonitor.recover_problem
                                                           passes; never after shutdown)
@@ -12,6 +14,9 @@
   the running history and last action to the clip's policy and the clip's end
   hands them back: no PD step in between. A clip plays from the last frame of
   its still lead to the first frame of its still tail (``motion_span``).
+  With ``pd_after_clip`` it plays to its last frame instead, and the stand
+  policy takes over from the PD stance as after standing up: for clips whose
+  end the robot has not caught up with (a squat it stands up from late).
 * STAND holds ``default_joint_pos`` with stiffer stand gains (the policies'
   training gains are too soft for a pure-PD stance). It does not balance: it is
   the moment between standing up and the stand policy taking over (after
@@ -128,9 +133,12 @@ class Controller:
     safety: SafetyMonitor,
     timing: Timing,
     stander: Optional[Clip] = None,
+    pd_after_clip: bool = False,
   ):
     """stander: the stand policy (OnnxStandPolicy) that keeps the robot standing before, between and after
-    clips (BALANCE). Without it the robot stands in the PD stance (STAND), which does not balance."""
+    clips (BALANCE). Without it the robot stands in the PD stance (STAND), which does not balance.
+    pd_after_clip: clips play to their last frame and end through POST_TRACK and the PD stance, which the stand
+    policy takes over after balance_delay_s, instead of handing over to it at the first frame of their still tail."""
     if not clips and stander is None:
       raise ValueError("at least one clip or a stand policy is required")
     self.timing = timing
@@ -143,6 +151,7 @@ class Controller:
     self.still_start: List[bool] = []  # the stand policy hands over to the clip's first frame
     self.still_end: List[bool] = []    # ... and takes over at its last frame
     self.spans: List[Tuple[int, int]] = []  # (first, last) frame played of each clip
+    self.pd_after_clip = pd_after_clip
     if stander is not None:
       if not is_stand(stander.policy):
         raise ValueError(f"{stander.name} is not a stand policy (policy_stand.onnx)")
@@ -190,10 +199,12 @@ class Controller:
     tol = self.safety.cfg.entry_max_first_frame_offset
     hands_over = self.stander is not None and self._shares_history(clip)
     first, last = motion_span(clip.policy, self.default_q, tol) if hands_over else (0, clip.policy.spec.num_frames - 1)
+    if self.pd_after_clip:
+      last = clip.policy.spec.num_frames - 1  # its still tail too, then POST_TRACK
     self.clips.append(clip)
     self.spans.append((first, last))
     self.still_start.append(hands_over and still_frame(clip.policy, first, self.default_q, tol))
-    self.still_end.append(hands_over and still_frame(clip.policy, last, self.default_q, tol))
+    self.still_end.append(hands_over and not self.pd_after_clip and still_frame(clip.policy, last, self.default_q, tol))
     return len(self.clips) - 1
 
   def _shares_history(self, clip: Clip) -> bool:
@@ -584,12 +595,18 @@ class AutoRun:
     elif self.stage == "play":
       if mode not in (Mode.STAND, Mode.BALANCE):
         self._go("playing", tick)
+        self._stand_at = -1
       elif elapsed >= self._ticks(self.timing.play_timeout_s):
         self._finish(f"play kept being refused for {self.timing.play_timeout_s:.0f} s; holding the stance", tick)
       elif elapsed % self._ticks(self.timing.retry_s) == 0:
         return {"play"}
     elif self.stage == "playing" and mode == Mode.BALANCE:
       self._finish("clip done, the stand policy keeps the robot standing (support it, then Ctrl+C or SELECT to damp)", tick)
+    elif self.stage == "playing" and mode == Mode.STAND and self.ctrl.balances_in_stand:
+      self._stand_at = tick if self._stand_at < 0 else self._stand_at  # the stand policy takes the stance over
+      if tick - self._stand_at >= self._ticks(self.timing.play_timeout_s):
+        self._finish(f"clip done; the stand policy could not take the stance over in {self.timing.play_timeout_s:.0f} s, "
+                     "holding the PD stance (it does not balance: support the robot; Ctrl+C or SELECT to damp)", tick)
     elif self.stage == "playing" and mode == Mode.STAND:
       self._finish("clip done, holding the PD stance (it does not balance: support the robot; Ctrl+C or SELECT to damp)", tick)
     return set()

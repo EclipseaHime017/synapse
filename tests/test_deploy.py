@@ -347,12 +347,12 @@ class StubStandPolicy:
     return self.spec.default_q + action * self.spec.action_scale
 
 
-def standing(clips, stand=None):
+def standing(clips, stand=None, pd_after_clip=False):
   """Controller with the stand policy, stood up and handed to it."""
   stand = stand or StubStandPolicy()
   safety = SafetyMonitor(SafetyConfig(), np.full(J, -3.0), np.full(J, 3.0))
   ctrl = Controller([Clip(name=f"c{i}", policy=p) for i, p in enumerate(clips)], np.full(J, 100.0), np.full(J, 3.0),
-                    safety, Timing(), stander=Clip(name="stand/ppo", policy=stand))
+                    safety, Timing(), stander=Clip(name="stand/ppo", policy=stand), pd_after_clip=pd_after_clip)
   io = FakeG1Interface(J, q0=DEFAULT_Q)
   infos = run(ctrl, io, 210, {0: ["stand_up"]})
   return ctrl, io, stand, infos
@@ -394,6 +394,25 @@ class StandPolicyTest(unittest.TestCase):
     self.assertGreater(actions(back.obs)[-1, 0], 0.4)  # ... and the stand policy goes on with the dance's
     np.testing.assert_allclose(io.sent[-1].kp, stand.spec.kp)
     self.assertTrue(any("c0 done, the stand policy holds the stance" in m for m in ctrl.messages))
+
+  def test_pd_stance_after_the_clip_then_the_stand_policy(self):
+    a = StubPolicy(num_frames=200, still=60)
+    ctrl, io, stand, _ = standing([a], pd_after_clip=True)
+    first, last = ctrl.spans[0]
+    self.assertTrue(55 <= first < 75 and last == 199)  # starts from the stand policy, plays its still tail
+    self.assertEqual((ctrl.still_start, ctrl.still_end), ([True], [False]))
+    counting(a, start=500)
+    n0 = len(io.sent)
+    infos = run(ctrl, io, 300, {0: ["play"]})
+    self.assertEqual(order(infos), [Mode.TRACK, Mode.POST_TRACK, Mode.STAND, Mode.PRE_TRACK, Mode.BALANCE])
+    self.assertEqual(a.calls, list(range(first, last)))
+    modes = [i.mode for i in infos]
+    self.assertEqual(modes.count(Mode.POST_TRACK), 50)  # post_track_s 1.0
+    self.assertEqual(modes.index(Mode.PRE_TRACK) - modes.index(Mode.STAND), 50)  # balance_delay_s 1.0
+    np.testing.assert_allclose(io.sent[n0 + modes.index(Mode.STAND)].q, DEFAULT_Q)  # the PD stance
+    back = [i for i in infos if i.mode == Mode.BALANCE][0]
+    np.testing.assert_allclose(actions(back.obs), 0.0)  # the stand policy starts afresh, as after standing up
+    np.testing.assert_allclose(io.sent[-1].kp, stand.spec.kp)
 
   def test_stands_with_nothing_loaded_and_picks_up_a_clip(self):
     ctrl, io, stand, _ = standing([])
@@ -553,6 +572,19 @@ class StandPolicyTest(unittest.TestCase):
     self.assertEqual(a.calls, list(range(*ctrl.spans[0])))
     self.assertTrue(auto.done)
     self.assertTrue(any("the stand policy keeps the robot standing" in m for m in ctrl.messages))
+
+  def test_auto_run_ends_with_the_stand_policy_after_the_pd_stance(self):
+    a = StubPolicy(num_frames=200, still=60)
+    safety = SafetyMonitor(SafetyConfig(), np.full(J, -3.0), np.full(J, 3.0))
+    ctrl = Controller([Clip(name="c", policy=a)], np.full(J, 100.0), np.full(J, 3.0), safety, Timing(),
+                      stander=Clip(name="stand/ppo", policy=StubStandPolicy()), pd_after_clip=True)
+    io = FakeG1Interface(J, q0=np.zeros(J), lag=0.3)
+    auto, infos = run_auto(ctrl, io, 900)
+    self.assertEqual(order(infos), [Mode.ZERO_TORQUE, Mode.STAND_UP, Mode.STAND, Mode.PRE_TRACK, Mode.BALANCE,
+                                    Mode.TRACK, Mode.POST_TRACK, Mode.STAND, Mode.PRE_TRACK, Mode.BALANCE])
+    self.assertTrue(auto.done)
+    self.assertTrue(any("clip done, the stand policy keeps the robot standing" in m for m in ctrl.messages))
+    self.assertFalse(any("holding the PD stance" in m for m in ctrl.messages))
 
   def test_auto_run_gives_up_when_the_stand_policy_cannot_take_over(self):
     a = StubPolicy(num_frames=200, still=60)

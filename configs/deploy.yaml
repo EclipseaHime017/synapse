@@ -12,10 +12,15 @@ robot:
 control:
   onnx_threads: 2
   # Standing before, between and after clips (BALANCE): the PPO stand policy (./train.sh stand; no
-  # clock, the dances' proprio history) keeps the robot balanced; clips are played without their still
-  # lead and tail and hand over to it directly. "none" (or --stand-policy none, or not on this machine):
-  # the stiff PD stance only, which does not balance, and whole clips.
+  # clock, the dances' proprio history) keeps the robot balanced; clips start from it without their still
+  # lead. "none" (or --stand-policy none, or not on this machine): the stiff PD stance only, which does
+  # not balance, and whole clips.
   stand_policy: stand
+  # End of a clip with a stand policy. pd: play it to its last frame, blend to the PD stance (post_track_s),
+  # and the stand policy takes over after balance_delay_s, as after standing up. stand_policy: it takes
+  # over at the first frame of the clip's still tail, no PD in between (on the robot this came while the
+  # legs still lagged the stand-up from reze's squat).
+  clip_end: pd
   timing:
     dt: 0.02                 # must equal the policy's control_dt (50 Hz)
     stand_up_s: 2.5          # ZERO_TORQUE pose -> default stance
@@ -23,7 +28,7 @@ control:
     first_frame_entry_s: 2.0 # same, plus target -> clip frame 0 (entry: first_frame)
     post_track_s: 1.0        # last target -> stance, policy gains -> stand gains
     damp_kd: 8.0             # DAMP: kp 0, this kd (unitree_rl_gym create_damping_cmd)
-    balance_delay_s: 1.0     # PD stance this long after standing up, then the stand policy takes it over
+    balance_delay_s: 1.0     # PD stance this long after standing up (and after a clip, clip_end: pd), then the stand policy takes it over
   auto:                      # ./run.sh: unattended stand -> policy -> stand
     start_delay_s: 3.0       # limp before standing up (time to Ctrl+C)
     settle_s: 5.0            # standing (BALANCE) before the clip starts: time to slacken the gantry

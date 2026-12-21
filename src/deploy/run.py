@@ -237,7 +237,10 @@ def run(p, args, cfg, threads: int, menu, say, sound_dir: str) -> int:
   q_low, q_high = config_mod.joint_limits(cfg, names)
   stand_kp, stand_kd = config_mod.stand_gains(cfg, names)
   safety = SafetyMonitor(config_mod.safety(cfg), q_low, q_high)
-  ctrl = Controller(clips, stand_kp, stand_kd, safety, timing, stander=stander)
+  clip_end = str(cfg["control"].get("clip_end", "pd"))
+  if clip_end not in ("pd", "stand_policy"):
+    p.error(f"control.clip_end must be pd or stand_policy, not {clip_end!r}")
+  ctrl = Controller(clips, stand_kp, stand_kd, safety, timing, stander=stander, pd_after_clip=clip_end == "pd")
 
   def describe(i: int) -> None:
     first, last = ctrl.spans[i]
@@ -248,8 +251,10 @@ def run(p, args, cfg, threads: int, menu, say, sound_dir: str) -> int:
           f"at frame {frame} ({frame * clip.policy.spec.control_dt:.1f} s), an IK branch jump that the joint cannot "
           "follow; on the robot it ends in DAMP (target error). Regenerate the motion and retrain")
     ends = [w for w, ok in (("before", ctrl.still_start[i]), ("after", ctrl.still_end[i])) if ok]
+    then = (f", after it the PD stance for {timing.balance_delay_s:g} s, then the stand policy"
+            if ctrl.pd_after_clip and ctrl.still_start[i] else "")
     say(f"clip {clip.name}: plays frames {first}-{last} of {clip.policy.spec.num_frames}; "
-        + (f"the stand policy {ctrl.stander.name} keeps the robot standing " + " and ".join(ends) + " it"
+        + (f"the stand policy {ctrl.stander.name} keeps the robot standing " + " and ".join(ends) + " it" + then
            if ends else "PD stance around it (does not balance)"))
 
   net = "" if args.fake else (args.net or cfg["robot"]["net"])

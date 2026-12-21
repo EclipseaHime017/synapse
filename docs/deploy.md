@@ -25,19 +25,19 @@
    1. 启动后为零力矩，关节可以用手晃动。
    2. 按 START：站起，约 4 s 后终端显示 `BALANCE stand/ppo`：站立策略接管。
    3. 站立时拔掉网线，记录机器人的反应（保持姿态、变软还是阻尼），并确认一种不依赖网线的急停方法。插回网线后 Ctrl+C，重新启动程序。
-   4. 悬空时按 A：终端依次显示 `TRACK`、`BALANCE … the stand policy holds the stance`，动作方向和节奏应与参考视频一致。
+   4. 悬空时按 A：终端依次显示 `TRACK`、`POST_TRACK (clip end)`、`STAND`，约 1.5 s 后 `BALANCE stand/ppo`。动作方向和节奏应与参考视频一致。
    5. 脚着地，在 `BALANCE` 下慢慢放松吊绳，站稳后按 A。站不住就收紧吊绳按 B（回到 PD 站立）。
 6. **正式运行：主页** `./run.sh`
    - 启动后零力矩。`l` 选项目、选策略、Enter 加载；`s` 站起，约 4 s 后状态行显示 `策略保持平衡站立`，放松吊绳。
-   - `a` 开始跳；跳完由站立策略接着站，回到主页：`a` 再跳一次，↑↓ + Enter 换成已加载的另一个，`l` 再加载新的。不用阻尼、不用重启。跳舞时不能加载。
+   - `a` 开始跳；跳完先回到 PD 站姿，约 1.5 s 后站立策略接管，回到主页：`a` 再跳一次，↑↓ + Enter 换成已加载的另一个，`l` 再加载新的。不用阻尼、不用重启。跳舞时不能加载。
    - `b`：跳舞中停下（平滑回到 PD 站姿，1 s 后交回站立策略）；站立中改为 PD 站立（要扶），`s` 交回策略。`d` 阻尼。`q` 再按 `y` 退出（退出即阻尼）。遥控器照常可用。
    - 状态行有倾斜和最热电机的温度。到 70 °C 显示 `电机过热`：继续站立，但不能开始新的舞，扶好让它降温；85 °C 阻尼。
    - 站立策略是 `configs/deploy.yaml` 里的 `control.stand_policy`（`stand`），启动时打印 `stand policy stand/ppo`。找不到时程序不启动；`--stand-policy none` 才只用 PD 站立（不平衡，要一直扶着或吊着），每段舞整段播放、前后走 PD。
-   - 跳舞时跳过动作首尾的静止站姿（站立策略已经站着），从过渡段开始，到过渡段结束。
+   - 跳舞时跳过动作开头的静止站姿（站立策略已经站着），从过渡段开始，播到最后一帧。结束方式是 `control.clip_end`：`pd`（默认）先回 PD 站姿再交给站立策略；`stand_policy` 在结尾静止段的第一帧直接交给站立策略（reze 深蹲站起后腿还没跟上时，这样交接左踝误差接近阻尼阈值）。
    - 首尾不是静止站姿的动作（如 reze/footlock）在主页显示 `前后是 PD 站立，要扶`：先 `b` 再 `a`。
    - `policy.yaml` 里 `sound: true` 的策略由机器人自己的扬声器同步播放音频，启动时打印 `sound: robot speaker ready, volume N`；声音比动作晚就调大 `configs/deploy.yaml` 的 `sound.latency_s`，音量是 `sound.volume`。出现 `without music`、`sound off` 或 `robot speaker not available` 表示没有声音，动作不受影响。
 7. **无人值守**：`./run.sh <策略>`
-   - 时间线：0 s 零力矩 → 3 s 站起 → 7 s 站立策略接管（`BALANCE`），在这 5 s 里放松吊绳（不够就调大 `control.auto.settle_s`）→ 约 12 s 开始动作 → 跳完由站立策略接着站，打印 `auto: clip done, the stand policy keeps the robot standing`。
+   - 时间线：0 s 零力矩 → 3 s 站起 → 7 s 站立策略接管（`BALANCE`），在这 5 s 里放松吊绳（不够就调大 `control.auto.settle_s`）→ 约 12 s 开始动作 → 跳完回到 PD 站姿，约 1.5 s 后站立策略接管，打印 `auto: clip done, the stand policy keeps the robot standing`。
    - 打印 `play refused` 时每秒重试一次（机器人还在晃、倾斜超过 8° 时也会这样），10 s 后放弃并保持站立。首尾不是静止站姿的动作不能无人值守，用主页。站立中按 B：不再开跳，保持 PD 站立。
 8. **结束**：
    - 先让吊架承重，再按 Ctrl+C（主页按 `q` `y`），程序阻尼 1 s 后退出；
