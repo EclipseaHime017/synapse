@@ -126,6 +126,10 @@ def prepare(args) -> None:
     say(" → ".join(f"{s}（{STEP_HELP[s]}）" for s in steps))
 
     stem = lambda step: versions / names[step]  # noqa: E731
+
+    def made(step: str) -> str:
+        """Version an earlier step left: this run's (with the suffix) if it made one, else the existing one."""
+        return names[step] if names[step] in resource.versions else step
     for step in steps:
         say(f"== {step}：{STEP_HELP[step]}")
         if step == "pose":
@@ -138,11 +142,11 @@ def prepare(args) -> None:
             run("sim", "motion.retarget_g1", [relative(files["pose"]), *hands, "--out", relative(stem("retarget"))])
             resource.add_version(names[step], files[step], note="重定向", made_by="retarget_g1" + (" --hands" if hands else ""), offset_s=0.0, **frames(files[step]))
         elif step == "clear":
-            run("sim", "motion.avoid_collisions", [relative(stem("retarget")), "--out", relative(stem("clear"))])
+            run("sim", "motion.avoid_collisions", [relative(resource.path(made("retarget"))), "--out", relative(stem("clear"))])
             resource.add_version(names[step], files[step], note="手臂避让（橡胶手）", made_by="avoid_collisions", offset_s=0.0,
-                               **{"from": names["retarget"]}, **frames(files[step]))
+                               **{"from": made("retarget")}, **frames(files[step]))
         elif step == "ready":
-            before = names["clear"] if resource.is_video else resource.version("raw" if "raw" in resource.versions else None)
+            before = made("clear") if resource.is_video else resource.version("raw" if "raw" in resource.versions else None)
             how = ["--balance", options["balance"], *(["--squat", *options["squat"]] if options.get("squat") else []),
                    *(["--max-turn", options["max_turn"]] if options.get("max_turn") else [])]
             planted = work / "planted.npz" if resource.is_video else files["ready"]

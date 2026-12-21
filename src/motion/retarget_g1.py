@@ -29,7 +29,9 @@ The robot keeps its own proportions; what is copied from the human is orientatio
     the body model's hand direction is used as without --hands;
   * damped least squares per frame, warm-started from the previous frame, joint limits enforced;
   * light temporal smoothing, then the root height is corrected so support soles touch z=0 and no sole
-    goes below it.
+    goes below it;
+  * an arm that has to change IK branch near the shoulder-roll limit (shoulder pitch and yaw by about pi
+    within a few frames, over 30 rad/s) is slowed into a swing no faster than --arm-speed (slow_flips).
 
 Outputs next to --out (a path stem): <stem>.csv (G1 CSV, source fps), <stem>.npz (mjlab tracking NPZ,
 50 Hz), <stem>.json (report: residuals, foot skate, world frame for the preview).
@@ -576,6 +578,49 @@ def limit_speed(q, fps, vmax, reach=3, rounds=200):
     return out
 
 
+def hermite(x, c0, c1, fps):
+    """Cubic curve over frames c0..c1 of x (T, k) that joins its neighbours in position and speed."""
+    n, T = c1 - c0, len(x)
+    u = np.arange(n + 1)[:, None] / n
+    v0 = (x[c0] - x[c0 - 1]) * fps if c0 > 0 else 0 * x[c0]
+    v1 = (x[c1 + 1] - x[c1]) * fps if c1 < T - 1 else 0 * x[c1]
+    span = n / fps
+    return ((2 * u ** 3 - 3 * u ** 2 + 1) * x[c0] + (u ** 3 - 2 * u ** 2 + u) * span * v0
+            + (3 * u ** 2 - 2 * u ** 3) * x[c1] + (u ** 3 - u ** 2) * span * v1)
+
+
+def slow_flips(q, fps, groups, lo, hi, flip_speed, vmax):
+    """Arm configuration changes stretched into a swing no faster than vmax (rad/s).
+
+    Near the shoulder-roll limit an arm can have to change IK branch (shoulder pitch and yaw by about pi) within a
+    few frames; a real arm with its soft gains cannot follow that. Each run of frames in which a joint of a group
+    (columns of q) moves faster than flip_speed is replaced, for the whole group, by a cubic Hermite curve that
+    joins the frames around it in position and speed, the span grown until the curve stays under vmax."""
+    out, flips = q.copy(), []
+    T = len(q)
+    for name, idx in groups.items():
+        x = out[:, idx]
+        while True:
+            fast = np.flatnonzero(np.abs(np.diff(x, axis=0)).max(1) * fps > flip_speed)
+            if not len(fast):
+                break
+            a = b = fast[0]
+            while b + 1 < T - 1 and np.abs(x[b + 2] - x[b + 1]).max() * fps > flip_speed:
+                b += 1
+            c0, c1, before = a, b + 1, np.abs(np.diff(x[a:b + 2], axis=0)).max() * fps
+            while True:
+                curve = np.clip(hermite(x, c0, c1, fps), lo[idx], hi[idx])
+                if np.abs(np.diff(curve, axis=0)).max() * fps <= vmax or (c0 == 0 and c1 == T - 1):
+                    break
+                c0, c1 = max(c0 - 1, 0), min(c1 + 1, T - 1)
+            jump = float(np.abs(x[b + 1] - x[a]).max())
+            x[c0:c1 + 1] = curve
+            flips.append({"arm": name, "at_s": round(float(a) / fps, 2), "jump_rad": round(jump, 2),
+                          "speed_before": round(float(before), 1), "swing_s": [round(float(c0) / fps, 2), round(float(c1) / fps, 2)]})
+        out[:, idx] = x
+    return out, flips
+
+
 def hand_report(rb, qpos, tg, fps):
     """How well the hand links follow the measured palms, and what the wrists do for it."""
     err, w = np.zeros((len(qpos), 2)), np.zeros((len(qpos), 2))
@@ -662,6 +707,9 @@ def main():
     p.add_argument("--out", type=Path, required=True, help="output path stem (.csv/.npz/.json are added)")
     p.add_argument("--hands", type=Path, help="extract_hands.py output: follow the measured palm orientation")
     p.add_argument("--wrist-speed", type=float, default=15.0, help="with --hands: fastest wrist joint speed, rad/s")
+    p.add_argument("--flip-speed", type=float, default=20.0,
+                   help="a shoulder or elbow faster than this (rad/s) is an arm changing IK branch: it is slowed down")
+    p.add_argument("--arm-speed", type=float, default=10.0, help="fastest swing such a branch change becomes, rad/s")
     p.add_argument("--start-s", type=float, default=0.0, help="window within the extracted frames")
     p.add_argument("--end-s", type=float, default=None)
     p.add_argument("--scale", type=float, default=None, help="robot/human length ratio (default: leg lengths)")
@@ -709,6 +757,12 @@ def main():
         qpos[:, :3] = gaussian_filter1d(qpos[:, :3], args.sigma_post, axis=0, mode="nearest")
         qpos[:, 3:7] = quat_smooth(qpos[:, 3:7], args.sigma_post)
         qpos[:, 7:] = np.clip(gaussian_filter1d(qpos[:, 7:], args.sigma_post, axis=0, mode="nearest"), rb.lo, rb.hi)
+    groups = {s: 7 + np.array(rb.arm_joints[s][:4]) for s in SIDES}  # shoulder pitch, roll, yaw and elbow
+    qpos, arm_flips = slow_flips(qpos, h.fps, groups, np.r_[np.zeros(7), rb.lo], np.r_[np.zeros(7), rb.hi],
+                                 args.flip_speed, args.arm_speed)
+    for flip in arm_flips:
+        print(f"arm {flip['arm']} changes IK branch at {flip['at_s']} s ({flip['jump_rad']} rad at {flip['speed_before']} rad/s): "
+              f"slowed into a swing over {flip['swing_s'][0]}-{flip['swing_s'][1]} s")
     if args.hands:
         wrist = 7 + np.array(rb.wrist_joints)
         qpos[:, wrist] = limit_speed(qpos[:, wrist], h.fps, args.wrist_speed)
@@ -717,7 +771,7 @@ def main():
 
     report = {"source": str(args.hmr), "video_frames": list(h.video_frames), "fps": h.fps, "frames": T,
               "gap_filled_frames": h.filled, "ik_seconds": round(t_ik, 1), "arm_restarts": int(restarts),
-              "arm_pass_switches": arm_switches,
+              "arm_pass_switches": arm_switches, "arm_flips_slowed": arm_flips,
               "world_frame": {**frame_info, "R_world_from_camera": r_wc.tolist(), "origin_camera": origin.tolist()},
               "targets": target_info, "ground_offset_m": [float(dz.min()), float(dz.max())],
               **evaluate(rb, qpos, tg, contact, h.fps)}

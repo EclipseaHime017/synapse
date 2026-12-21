@@ -10,7 +10,7 @@ import unittest
 import numpy as np
 
 try:
-  from motion import clip_motion, extract_hands, plant_feet
+  from motion import clip_motion, extract_hands, plant_feet, retarget_g1
 except ModuleNotFoundError as error:  # the robot's environment has no scipy and mujoco
   raise unittest.SkipTest(f"needs envs/sim: {error}")
 
@@ -31,7 +31,7 @@ def walk(n, places, width=0.12):
 class StepPlan(unittest.TestCase):
   def test_steps_are_found_where_the_feet_move(self):
     p, yaw = walk(200, ([(40, 60, 0.3, 0)], [(80, 100, 0.3, 0)]))
-    air = plant_feet.plan_steps(p, yaw, np.zeros(200, bool))
+    air = plant_feet.plan_steps(p, yaw, np.zeros(200, bool), p[..., 2])
     (left,), (right,) = (plant_feet.runs(air[:, j]) for j in range(2))
     for (a, b), (first, last) in ((left, (40, 60)), (right, (80, 100))):
       self.assertTrue(first - 6 <= a <= first + 8 and last - 8 <= b <= last + 6, (a, b))
@@ -39,13 +39,13 @@ class StepPlan(unittest.TestCase):
   def test_standing_sway_is_no_step(self):
     p, yaw = walk(200, ([], []))
     p[:, :, 0] += 0.01 * np.sin(np.arange(200) / 9)[:, None]
-    self.assertFalse(plant_feet.plan_steps(p, yaw, np.zeros(200, bool)).any())
+    self.assertFalse(plant_feet.plan_steps(p, yaw, np.zeros(200, bool), p[..., 2]).any())
 
   def test_a_spin_becomes_alternating_steps(self):
     n = 200
     p, _ = walk(n, ([], []))
     yaw = np.repeat(np.radians(np.clip(np.arange(n) - 50, 0, 100) * 3.6)[:, None], 2, 1)  # 360 deg in 2 s
-    air = plant_feet.plan_steps(p, yaw, np.zeros(n, bool))
+    air = plant_feet.plan_steps(p, yaw, np.zeros(n, bool), p[..., 2])
     self.assertFalse(air.all(1).any())
     self.assertGreaterEqual(min(len(plant_feet.runs(air[:, j])) for j in range(2)), 2)
     for j in range(2):
@@ -56,7 +56,44 @@ class StepPlan(unittest.TestCase):
     p, yaw = walk(200, ([(90, 110, 0.0, 0)], []))
     both = np.zeros(200, bool)
     both[60:140] = True
-    self.assertFalse(plant_feet.plan_steps(p, yaw, both)[60:140].any())
+    self.assertFalse(plant_feet.plan_steps(p, yaw, both, p[..., 2])[60:140].any())
+
+  def test_a_kick_is_in_the_air_from_its_first_lifted_frame(self):
+    n = 200
+    p, yaw = walk(n, ([], []))
+    p[:, 1, 2] = 0.4 * np.sin(np.pi * np.clip((np.arange(n) - 80) / 50, 0, 1)) ** 2  # a knee lift in place
+    u = np.clip((np.arange(n) - 82) / 14, 0, 1)  # while the standing foot slides and pivots
+    p[:, 0, 0], yaw[:, 0] = 0.1 * u, np.radians(25) * u
+    air = plant_feet.plan_steps(p, yaw, np.zeros(n, bool), p[..., 2])
+    lifted = p[:, 1, 2] > plant_feet.LIFT_M
+    self.assertTrue(air[lifted, 1].all())
+    self.assertFalse(air[lifted, 0].any())
+
+  def test_squat_feet_stand_where_they_are_in_the_squat(self):
+    n = 200
+    p, yaw = walk(n, ([], []))
+    p[:, 0, 1] = np.interp(np.arange(n), [40, 60], [0.25, 0.12])  # the left foot comes in, then the squat
+    squat = np.arange(n) >= 60
+    left = np.tile([0.0, 1.0, 0.0], (n, 1))
+    stances = plant_feet.places(p, yaw, np.zeros((n, 2), bool), np.zeros((n, 3)), left, squat)
+    self.assertAlmostEqual(stances[0][0][2][1], 0.12, places=3)
+
+
+class ArmFlip(unittest.TestCase):
+  def test_a_branch_change_becomes_a_slower_swing(self):
+    fps, n = 30.0, 120
+    t = np.arange(n) / fps
+    q = np.stack([0.5 * np.sin(t), 0.2 * t, 0.3 * np.ones(n), np.ones(n)], 1)  # pitch, roll, yaw, elbow
+    q[60:, 0] -= np.pi  # the other IK branch: pitch and yaw by pi within one frame
+    q[60:, 2] += np.pi
+    lo, hi = np.full(4, -4.0), np.full(4, 4.0)
+    out, flips = retarget_g1.slow_flips(q, fps, {"L": np.arange(4)}, lo, hi, 20.0, 10.0)
+    self.assertEqual(len(flips), 1)
+    self.assertLessEqual(np.abs(np.diff(out, axis=0)).max() * fps, 10.0 + 1e-9)
+    a, b = (round(x * fps) for x in flips[0]["swing_s"])
+    np.testing.assert_array_equal(out[:a], q[:a])  # untouched outside the swing
+    np.testing.assert_array_equal(out[b + 1:], q[b + 1:])
+    self.assertLess(b - a, 40)
 
 
 class Turns(unittest.TestCase):

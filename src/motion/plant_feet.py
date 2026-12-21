@@ -5,7 +5,8 @@
 
 Retargeting grounds only the lowest point of the body per frame, so support feet hover, stand on an edge
 and slowly twist. This tool
-  * splits each foot into steps and stances so that the planted feet stay closest to the original ones;
+  * splits each foot into steps and stances so that the planted feet stay closest to the original ones; a foot whose
+    lowest sole point is over LIFT_M up (a kick, a knee lift) is always in a step;
   * plants every stance: sole flat on the floor at one fixed position and heading;
   * carries each step from one plant to the next along the original swing, offset smoothly, and lifts it so
     the lowest sole point clears --clearance at mid-swing;
@@ -42,6 +43,7 @@ SIDES = ("left", "right")
 # Step planning: how far a planted foot may be from its original path (m, rad; one unit of cost per frame), the
 # sole height above which a foot counts as lifted, the price of a frame in the air and of a step, and the lengths.
 PLANT_TOL, PLANT_TURN_TOL, PLANT_HIGH = 0.03, np.radians(12.0), 0.02
+LIFT_M, LIFTED_PRICE = 0.05, 1e4  # a lowest sole point this high is in the air (outside squats): planting costs this a frame
 SWING_PRICE, STEP_PRICE = 1.2, 6.0
 MIN_SWING, MAX_SWING, MIN_DOUBLE, MIN_PLANT = 13, 150, 3, 10  # frames at 50 Hz
 MAX_SPLAY = np.radians(45.0)  # between the headings of a foot and the pelvis
@@ -169,9 +171,10 @@ class Legs:
 
 # ---- steps and stances -------------------------------------------------------------
 
-def plan_steps(p, yaw, both):
+def plan_steps(p, yaw, both, low):
     """In-air mask (frames, left/right) for the foot paths p (T,2,3: sole centres) and headings yaw (T,2);
-    both (T): frames in which no foot may be lifted.
+    both (T): frames in which no foot may be lifted; low (T,2): height of the lowest sole point, above LIFT_M a foot
+    is in the air (a kick lifts from its first frame, a foot on its toes stays down).
 
     Splits the motion into plants and swings so that the planted feet differ least from the original ones: a
     planted foot costs its squared distance from its own mean place and heading and its height, a swinging foot a
@@ -181,6 +184,7 @@ def plan_steps(p, yaw, both):
     n = len(p)
     x = np.concatenate((p[..., :2] / PLANT_TOL, yaw[..., None] / PLANT_TURN_TOL), -1)  # (T,2,3)
     high = (np.maximum(p[..., 2] - PLANT_HIGH, 0) / PLANT_TOL) ** 2
+    high += LIFTED_PRICE * ((low > LIFT_M) & ~both[:, None])
     c1 = np.concatenate((np.zeros((1, 2, 3)), np.cumsum(x, 0)))
     c2 = np.concatenate((np.zeros((1, 2)), np.cumsum((x ** 2).sum(-1) + high, 0)))
 
@@ -267,17 +271,19 @@ def between(pa, ya, pb, yb):
     return np.take_along_axis(d, k[..., None, None], -2)[..., 0, :]
 
 
-def places(p, yaw, air, pos, left):
-    """Per foot its stances [start, end, place (2), heading]: the mean of the original path, moved outwards where the
-    body would turn or travel across the planted foot, and apart where both feet would stand on each other."""
+def places(p, yaw, air, pos, left, squat):
+    """Per foot its stances [start, end, place (2), heading]: the mean of the original path (of its squat frames
+    if it has any: the feet stand where they are in the squat, not where the performer comes from), moved outwards
+    where the body would turn or travel across the planted foot, and apart where both feet would stand on each other."""
     out = []
     for j, side in enumerate((1.0, -1.0)):
         out.append([])
         for a, b in runs(~air[:, j]):
-            at = p[a:b, j, :2].mean(0)
-            room = side * ((at - pos[a:b, :2]) * left[a:b, :2]).sum(1)
+            own = np.arange(a, b)[squat[a:b]] if squat[a:b].any() else np.arange(a, b)
+            at = p[own, j, :2].mean(0)
+            room = side * ((at - pos[own, :2]) * left[own, :2]).sum(1)
             k = int(room.argmin())
-            out[j].append([a, b, at + side * max(KEEP_SIDE - room[k], 0.0) * left[a + k, :2], yaw[a:b, j].mean()])
+            out[j].append([a, b, at + side * max(KEEP_SIDE - room[k], 0.0) * left[own[k], :2], yaw[own, j].mean()])
     for _ in range(20):
         close = False
         for one in out[0]:
@@ -526,8 +532,9 @@ def main():
     p.add_argument("--clearance", type=float, default=0.06, help="lowest-sole height at mid-swing (m)")
     p.add_argument("--balance", type=float, default=3.0, help="weight of keeping the zero-moment point supported")
     p.add_argument("--squat", nargs="*", default=[], metavar="FROM-TO:HEIGHT",
-                   help="spans (s of the input motion) of sitting to turn into a squat: both feet stay planted, the "
-                        "body stays well over them and the pelvis no lower than HEIGHT (m)")
+                   help="spans (s of the input motion) of sitting to turn into a squat: both feet stay planted where "
+                        "they are in the squat, the body stays well over them and the pelvis no lower than HEIGHT (m). "
+                        "Start the span where the feet have arrived: steps before it bring them there")
     p.add_argument("--max-turn", type=float, default=0.0, help="slow down spins to this rate (deg/s); 0: off")
     p.add_argument("--span", nargs=2, type=float, metavar=("FROM", "TO"),
                    help="use only this part (s of the input, its stances left out); moves by up to 0.3 s to a calm "
@@ -581,8 +588,9 @@ def main():
         floor[a:b], margin[a:b] = float(height), MARGIN_SQUAT
     yaws = np.stack([np.unwrap(heading(r)) for r in rots], 1)
     if planned is None:
-        air = plan_steps(foot_p, yaws, floor > 0)
-        stances = places(foot_p, yaws, air, pos, left)
+        low = np.stack([foot_p[:, j, 2] - legs.low_below_centre(j, rots[j].as_matrix()) for j in range(2)], 1)
+        air = plan_steps(foot_p, yaws, floor > 0, low)
+        stances = places(foot_p, yaws, air, pos, left, floor > 0)
     else:
         air = ~planned
         stances = [[(a, b, foot_p[a:b, j, :2].mean(0), yaws[a:b, j].mean()) for a, b in runs(planned[:, j])] for j in range(2)]
